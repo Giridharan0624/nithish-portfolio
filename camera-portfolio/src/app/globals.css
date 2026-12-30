@@ -22,6 +22,18 @@ body {
   background-color: #080809;
   color: #f4f1ec;
   overflow-x: hidden;
+  color-scheme: dark;
+}
+
+/* Override Chrome/Edge bright autofill background */
+input:-webkit-autofill,
+input:-webkit-autofill:hover,
+input:-webkit-autofill:focus,
+textarea:-webkit-autofill {
+  -webkit-box-shadow: 0 0 0 1000px #090a0c inset !important;
+  -webkit-text-fill-color: #f4f1ec !important;
+  caret-color: #c8a96b;
+  transition: background-color 5000s ease-in-out 0s;
 }
 
 .font-display {

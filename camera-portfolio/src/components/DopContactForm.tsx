@@ -3,6 +3,7 @@
 import React, { useState } from "react";
 import { AlertCircle, CheckCircle2, Send } from "lucide-react";
 import { submitDopInquiry } from "@/lib/firebase/dop-service";
+import { CustomSelect } from "./ThemedUI";
 
 export function DopContactForm({ fallbackEmail }: { fallbackEmail: string }) {
   const [name, setName] = useState("");
@@ -117,17 +118,17 @@ export function DopContactForm({ fallbackEmail }: { fallbackEmail: string }) {
           <label className="block font-mono-tech text-[10px] uppercase tracking-[0.22em] text-[#8b929e] mb-2">
             Shoot Type
           </label>
-          <select
+          <CustomSelect
             value={shootType}
-            onChange={(e) => setShootType(e.target.value)}
-            className="w-full rounded-sm border border-[#f0f2f5]/15 bg-[#07080a] px-4 py-3 text-sm text-[#f0f2f5] outline-none focus:border-[#e8b95c]"
-          >
-            <option>Narrative Short / Feature</option>
-            <option>Commercial / Brand Film</option>
-            <option>Music Video</option>
-            <option>Documentary</option>
-            <option>Camera Operator / B-Cam</option>
-          </select>
+            onChange={setShootType}
+            options={[
+              "Narrative Short / Feature",
+              "Commercial / Brand Film",
+              "Music Video",
+              "Documentary",
+              "Camera Operator / B-Cam",
+            ]}
+          />
         </div>
         <div>
           <label className="block font-mono-tech text-[10px] uppercase tracking-[0.22em] text-[#8b929e] mb-2">

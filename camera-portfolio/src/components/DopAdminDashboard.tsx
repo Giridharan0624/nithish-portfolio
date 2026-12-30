@@ -31,6 +31,12 @@ import {
   X,
 } from "lucide-react";
 import { useAuth } from "./AuthProvider";
+import {
+  ConfirmModal,
+  CustomSelect,
+  ToggleSwitch,
+  type ConfirmState,
+} from "./ThemedUI";
 import { isCloudinaryConfigured, uploadToCloudinary } from "@/lib/cloudinary";
 import {
   fetchDopInquiries,
@@ -122,6 +128,7 @@ export function DopAdminDashboard() {
   const [editingWork, setEditingWork] = useState<DopWork | null>(null);
   const [creditsText, setCreditsText] = useState("");
   const [editingGear, setEditingGear] = useState<GearItem | null>(null);
+  const [confirmState, setConfirmState] = useState<ConfirmState | null>(null);
 
   const showToast = useCallback((type: "success" | "error", text: string) => {
     setToast({ type, text });
@@ -180,18 +187,28 @@ export function DopAdminDashboard() {
     }
   }
 
-  async function handleSeed() {
-    if (!window.confirm("Save starter profile structure to Firestore?")) return;
-    setSaving(true);
-    try {
-      await seedDopStarterData();
-      showToast("success", "Initialized Firestore profile.");
-      await loadAll();
-    } catch (err) {
-      showToast("error", err instanceof Error ? err.message : "Seed failed.");
-    } finally {
-      setSaving(false);
-    }
+  function handleSeed() {
+    setConfirmState({
+      title: "Initialize Firestore Profile",
+      message:
+        "Save the base profile, Services, and Process stages into Firestore now?",
+      confirmLabel: "Initialize",
+      onConfirm: async () => {
+        setSaving(true);
+        try {
+          await seedDopStarterData();
+          showToast("success", "Initialized Firestore profile.");
+          await loadAll();
+        } catch (err) {
+          showToast(
+            "error",
+            err instanceof Error ? err.message : "Seed failed."
+          );
+        } finally {
+          setSaving(false);
+        }
+      },
+    });
   }
 
   async function handleUpload(
@@ -1062,18 +1079,15 @@ export function DopAdminDashboard() {
                       className="w-full rounded-lg border border-white/10 bg-[#101114] pl-10 pr-4 py-2.5 text-sm text-[#f2f0ec] placeholder-[#6d7078] outline-none focus:border-[#c8a96b]"
                     />
                   </div>
-                  <select
+                  <CustomSelect
+                    className="sm:w-52"
                     value={workFilter}
-                    onChange={(e) => setWorkFilter(e.target.value)}
-                    className="rounded-lg border border-white/10 bg-[#101114] px-4 py-2.5 text-sm text-[#f2f0ec] outline-none focus:border-[#c8a96b]"
-                  >
-                    <option value="All">All Categories</option>
-                    {SHOOT_CATEGORIES.map((c) => (
-                      <option key={c} value={c}>
-                        {c}
-                      </option>
-                    ))}
-                  </select>
+                    onChange={setWorkFilter}
+                    options={[
+                      { value: "All", label: "All Categories" },
+                      ...SHOOT_CATEGORIES.map((c) => ({ value: c, label: c })),
+                    ]}
+                  />
                 </div>
 
                 {filteredWorks.length === 0 ? (
@@ -1146,12 +1160,19 @@ export function DopAdminDashboard() {
                           </button>
                           <IconBtn
                             danger
-                            onClick={async () => {
-                              if (!window.confirm("Delete this project?"))
-                                return;
-                              await removeDopWork(w.id);
-                              await loadAll();
-                            }}
+                            onClick={() =>
+                              setConfirmState({
+                                title: "Delete Project",
+                                message: `Permanently delete "${w.title}" from Firestore? This cannot be undone.`,
+                                confirmLabel: "Delete Project",
+                                danger: true,
+                                onConfirm: async () => {
+                                  await removeDopWork(w.id);
+                                  showToast("success", "Project deleted.");
+                                  await loadAll();
+                                },
+                              })
+                            }
                             title="Delete"
                           >
                             <Trash2 className="h-3.5 w-3.5" />
@@ -1587,11 +1608,19 @@ export function DopAdminDashboard() {
                           </button>
                           <IconBtn
                             danger
-                            onClick={async () => {
-                              if (!window.confirm("Delete gear item?")) return;
-                              await removeGearItem(g.id);
-                              await loadAll();
-                            }}
+                            onClick={() =>
+                              setConfirmState({
+                                title: "Delete Equipment",
+                                message: `Remove "${g.name}" from Firestore? This cannot be undone.`,
+                                confirmLabel: "Delete",
+                                danger: true,
+                                onConfirm: async () => {
+                                  await removeGearItem(g.id);
+                                  showToast("success", "Equipment deleted.");
+                                  await loadAll();
+                                },
+                              })
+                            }
                             title="Delete"
                           >
                             <Trash2 className="h-3.5 w-3.5" />
@@ -1690,11 +1719,19 @@ export function DopAdminDashboard() {
                             </button>
                             <IconBtn
                               danger
-                              onClick={async () => {
-                                if (!window.confirm("Delete booking?")) return;
-                                await removeDopInquiry(inq.id);
-                                await loadAll();
-                              }}
+                              onClick={() =>
+                                setConfirmState({
+                                  title: "Delete Booking",
+                                  message: `Permanently delete the booking inquiry from ${inq.name}?`,
+                                  confirmLabel: "Delete",
+                                  danger: true,
+                                  onConfirm: async () => {
+                                    await removeDopInquiry(inq.id);
+                                    showToast("success", "Booking deleted.");
+                                    await loadAll();
+                                  },
+                                })
+                              }
                               title="Delete"
                             >
                               <Trash2 className="h-3.5 w-3.5" />
@@ -1920,17 +1957,14 @@ export function DopAdminDashboard() {
               value={editingGear.specs}
               onChange={(v) => setEditingGear({ ...editingGear, specs: v })}
             />
-            <label className="inline-flex items-center gap-2 text-xs font-medium cursor-pointer">
-              <input
-                type="checkbox"
-                checked={editingGear.owned}
-                onChange={(e) =>
-                  setEditingGear({ ...editingGear, owned: e.target.checked })
-                }
-                className="accent-[#c8a96b]"
-              />
-              Owner-Operator Owned Kit
-            </label>
+            <ToggleSwitch
+              checked={editingGear.owned}
+              onChange={(checked) =>
+                setEditingGear({ ...editingGear, owned: checked })
+              }
+              label="Owner-Operator Owned Kit"
+              description="Toggle off if this is a production rental item."
+            />
             <div className="flex justify-end gap-3 pt-4 border-t border-white/[0.08]">
               <button
                 type="button"
@@ -1950,6 +1984,10 @@ export function DopAdminDashboard() {
           </form>
         </Modal>
       )}
+      <ConfirmModal
+        state={confirmState}
+        onClose={() => setConfirmState(null)}
+      />
     </div>
   );
 }
@@ -2198,17 +2236,7 @@ function Select({
       <label className="block text-xs font-medium text-[#b5b8c0] mb-1.5">
         {label}
       </label>
-      <select
-        value={value}
-        onChange={(e) => onChange(e.target.value)}
-        className="w-full rounded-lg border border-white/10 bg-[#090a0c] px-3.5 py-2.5 text-sm text-[#f2f0ec] outline-none transition focus:border-[#c8a96b]"
-      >
-        {options.map((opt) => (
-          <option key={opt} value={opt}>
-            {opt}
-          </option>
-        ))}
-      </select>
+      <CustomSelect value={value} options={options} onChange={onChange} />
     </div>
   );
 }
