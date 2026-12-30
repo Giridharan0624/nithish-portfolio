@@ -1,24 +1,28 @@
 "use client";
 
-import React, { useCallback, useEffect, useState } from "react";
+import React, { useCallback, useEffect, useMemo, useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import {
-  Aperture,
   ArrowDown,
   ArrowUp,
   Camera,
   CheckCircle2,
+  ChevronDown,
   Database,
   ExternalLink,
+  Film,
+  Image as ImageIcon,
   Inbox,
-  LayoutDashboard,
   Layers,
+  LayoutDashboard,
   Loader2,
   LogOut,
   Mail,
+  MessageCircle,
   Plus,
   Save,
+  Search,
   SlidersHorizontal,
   Trash2,
   Upload,
@@ -27,10 +31,7 @@ import {
   X,
 } from "lucide-react";
 import { useAuth } from "./AuthProvider";
-import {
-  isCloudinaryConfigured,
-  uploadToCloudinary,
-} from "@/lib/cloudinary";
+import { isCloudinaryConfigured, uploadToCloudinary } from "@/lib/cloudinary";
 import {
   fetchDopInquiries,
   fetchDopSnapshot,
@@ -45,7 +46,7 @@ import {
   upsertGearItem,
 } from "@/lib/firebase/dop-service";
 import { SEED_DOP_PROFILE } from "@/lib/seed-data";
-import { formatShortDate } from "@/lib/media";
+import { formatShortDate, isDirectVideoUrl } from "@/lib/media";
 import type {
   DopInquiry,
   DopProfile,
@@ -58,10 +59,13 @@ import type {
 type AdminTab =
   | "overview"
   | "profile"
-  | "content"
   | "works"
+  | "content"
   | "gear"
   | "inquiries";
+
+type ProfileSubTab = "identity" | "media" | "bio" | "contact";
+type ContentSubTab = "services" | "process" | "marquee";
 
 const SHOOT_CATEGORIES: ShootCategory[] = [
   "Narrative",
@@ -81,17 +85,23 @@ const GEAR_CATEGORIES: GearCategory[] = [
 
 export function DopAdminDashboard() {
   const router = useRouter();
-  const { user, loading: authLoading, configured, isAuthorizedAdmin, logout } = useAuth();
+  const { user, loading: authLoading, configured, isAuthorizedAdmin, logout } =
+    useAuth();
   const isPreviewMode = !configured;
+  const cloudinaryReady = isCloudinaryConfigured();
 
   const [tab, setTab] = useState<AdminTab>("overview");
+  const [profileSub, setProfileSub] = useState<ProfileSubTab>("identity");
+  const [contentSub, setContentSub] = useState<ContentSubTab>("services");
+  const [expandedServiceIdx, setExpandedServiceIdx] = useState<number | null>(0);
+  const [expandedProcessIdx, setExpandedProcessIdx] = useState<number | null>(0);
+
   const [dataLoading, setDataLoading] = useState(true);
   const [source, setSource] = useState<"firestore" | "seed">("seed");
   const [saving, setSaving] = useState(false);
   const [uploading, setUploading] = useState(false);
-  const [uploadProgress, setUploadProgress] = useState<number>(0);
-  const [uploadLabel, setUploadLabel] = useState<string>("");
-  const cloudinaryReady = isCloudinaryConfigured();
+  const [uploadProgress, setUploadProgress] = useState(0);
+  const [uploadLabel, setUploadLabel] = useState("");
   const [toast, setToast] = useState<{
     type: "success" | "error";
     text: string;
@@ -102,6 +112,13 @@ export function DopAdminDashboard() {
   const [gear, setGear] = useState<GearItem[]>([]);
   const [inquiries, setInquiries] = useState<DopInquiry[]>([]);
 
+  // Filters
+  const [workSearch, setWorkSearch] = useState("");
+  const [workFilter, setWorkFilter] = useState("All");
+  const [gearFilter, setGearFilter] = useState("All");
+  const [inquiryFilter, setInquiryFilter] = useState<"all" | "unread">("all");
+
+  // Modal editors
   const [editingWork, setEditingWork] = useState<DopWork | null>(null);
   const [creditsText, setCreditsText] = useState("");
   const [editingGear, setEditingGear] = useState<GearItem | null>(null);
@@ -145,34 +162,33 @@ export function DopAdminDashboard() {
     }
   }, [authLoading, isPreviewMode, user, isAuthorizedAdmin, loadAll]);
 
-  async function handleSeed() {
-    if (
-      !window.confirm(
-        "Seed Firestore (dop_profile, dop_works, dop_gear) with starter mock data?"
-      )
-    )
+  async function handleSaveProfile(e?: React.FormEvent) {
+    e?.preventDefault();
+    if (isPreviewMode) {
+      showToast("error", "Connect Firebase in .env.local to save changes.");
       return;
+    }
     setSaving(true);
     try {
-      await seedDopStarterData();
-      showToast("success", "DOP starter data seeded to Firestore.");
-      await loadAll();
+      await saveDopProfile(profile);
+      setSource("firestore");
+      showToast("success", "Saved to Firestore.");
     } catch (err) {
-      showToast("error", err instanceof Error ? err.message : "Seed failed.");
+      showToast("error", err instanceof Error ? err.message : "Save failed.");
     } finally {
       setSaving(false);
     }
   }
 
-  async function handleSaveProfile(e: React.FormEvent) {
-    e.preventDefault();
+  async function handleSeed() {
+    if (!window.confirm("Save starter profile structure to Firestore?")) return;
     setSaving(true);
     try {
-      await saveDopProfile(profile);
-      setSource("firestore");
-      showToast("success", "DOP profile & reel saved.");
+      await seedDopStarterData();
+      showToast("success", "Initialized Firestore profile.");
+      await loadAll();
     } catch (err) {
-      showToast("error", err instanceof Error ? err.message : "Save failed.");
+      showToast("error", err instanceof Error ? err.message : "Seed failed.");
     } finally {
       setSaving(false);
     }
@@ -187,7 +203,7 @@ export function DopAdminDashboard() {
     setUploading(true);
     setUploadProgress(0);
     setUploadLabel(
-      resourceType === "video" ? "Uploading video..." : "Uploading image..."
+      resourceType === "video" ? "Uploading video…" : "Uploading image…"
     );
     try {
       const result = await uploadToCloudinary(file, {
@@ -203,7 +219,7 @@ export function DopAdminDashboard() {
     } catch (err) {
       showToast(
         "error",
-        err instanceof Error ? err.message : "Cloudinary upload failed."
+        err instanceof Error ? err.message : "Upload failed."
       );
     } finally {
       setUploading(false);
@@ -220,23 +236,23 @@ export function DopAdminDashboard() {
       category: "Narrative",
       year: String(new Date().getFullYear()),
       runtime: "03:00",
-      role: "Director of Photography",
+      role: "Cinematographer & Editor",
       director: "",
-      camera: "Sony FX6",
-      lenses: "Sigma Cine Primes",
+      camera: "",
+      lenses: "",
       aspectRatio: "2.39:1",
       fpsAndShutter: "24 FPS · 180°",
-      colorPipeline: "S-Log3 → Custom LUT",
+      colorPipeline: "DaVinci Resolve",
       logline: "",
       lightingNotes: "",
       stillUrl: "",
       videoUrl: "",
       galleryUrls: [],
-      credits: [{ role: "DOP", name: profile.name }],
+      credits: [{ role: "Cinematographer & Editor", name: profile.name }],
       featured: false,
       order: works.length,
     });
-    setCreditsText(`DOP: ${profile.name}`);
+    setCreditsText(`Cinematographer & Editor: ${profile.name}`);
   }
 
   async function handleSaveWork(e: React.FormEvent) {
@@ -250,10 +266,7 @@ export function DopAdminDashboard() {
         .filter(Boolean)
         .map((l) => {
           const [role, ...rest] = l.split(":");
-          return {
-            role: role?.trim() || "Crew",
-            name: rest.join(":").trim(),
-          };
+          return { role: role?.trim() || "Crew", name: rest.join(":").trim() };
         });
       await upsertDopWork({ ...editingWork, credits });
       setEditingWork(null);
@@ -273,12 +286,27 @@ export function DopAdminDashboard() {
     try {
       await upsertGearItem(editingGear);
       setEditingGear(null);
-      showToast("success", "Gear item saved.");
+      showToast("success", "Equipment saved.");
       await loadAll();
     } catch (err) {
       showToast("error", err instanceof Error ? err.message : "Save failed.");
     } finally {
       setSaving(false);
+    }
+  }
+
+  async function toggleGearOwned(item: GearItem) {
+    try {
+      await upsertGearItem({ ...item, owned: !item.owned });
+      setGear((prev) =>
+        prev.map((g) => (g.id === item.id ? { ...g, owned: !g.owned } : g))
+      );
+      showToast(
+        "success",
+        `${item.name} marked as ${!item.owned ? "Owned" : "Rental"}.`
+      );
+    } catch (err) {
+      showToast("error", err instanceof Error ? err.message : "Update failed.");
     }
   }
 
@@ -298,6 +326,7 @@ export function DopAdminDashboard() {
         copy.map((item, order) => ({ id: item.id, order }))
       );
       await loadAll();
+      showToast("success", "Order updated.");
     } catch (err) {
       showToast("error", err instanceof Error ? err.message : "Reorder failed.");
     }
@@ -305,15 +334,42 @@ export function DopAdminDashboard() {
 
   const unread = inquiries.filter((i) => !i.read).length;
 
+  const filteredWorks = useMemo(() => {
+    return works.filter((w) => {
+      const catOk = workFilter === "All" || w.category === workFilter;
+      const q = workSearch.trim().toLowerCase();
+      const qOk =
+        !q ||
+        w.title.toLowerCase().includes(q) ||
+        w.camera.toLowerCase().includes(q) ||
+        w.clientOrProduction.toLowerCase().includes(q);
+      return catOk && qOk;
+    });
+  }, [works, workFilter, workSearch]);
+
+  const filteredGear = useMemo(() => {
+    return gearFilter === "All"
+      ? gear
+      : gear.filter((g) => g.category === gearFilter);
+  }, [gear, gearFilter]);
+
+  const filteredInquiries = useMemo(() => {
+    return inquiryFilter === "unread"
+      ? inquiries.filter((i) => !i.read)
+      : inquiries;
+  }, [inquiries, inquiryFilter]);
+
+  const whatsappPreview = (profile.phone || "").replace(/\D/g, "");
+
   if (authLoading || (!isPreviewMode && !user)) {
     return (
-      <div className="flex min-h-screen items-center justify-center bg-[#07080a] text-[#e8b95c]">
+      <div className="flex min-h-screen items-center justify-center bg-[#090a0c] text-[#c8a96b]">
         <Loader2 className="h-6 w-6 animate-spin" />
       </div>
     );
   }
 
-  const tabs: {
+  const navItems: {
     id: AdminTab;
     label: string;
     icon: React.ReactNode;
@@ -330,20 +386,20 @@ export function DopAdminDashboard() {
       icon: <User className="h-4 w-4" />,
     },
     {
-      id: "content",
-      label: "Services & Process",
-      icon: <Layers className="h-4 w-4" />,
-    },
-    {
       id: "works",
-      label: "Frames / Reels",
-      icon: <Camera className="h-4 w-4" />,
+      label: "Projects",
+      icon: <Film className="h-4 w-4" />,
       badge: works.length,
     },
     {
+      id: "content",
+      label: "Services & Flow",
+      icon: <Layers className="h-4 w-4" />,
+    },
+    {
       id: "gear",
-      label: "Gear Locker",
-      icon: <SlidersHorizontal className="h-4 w-4" />,
+      label: "Camera Kit",
+      icon: <Camera className="h-4 w-4" />,
       badge: gear.length,
     },
     {
@@ -355,82 +411,112 @@ export function DopAdminDashboard() {
   ];
 
   return (
-    <div className="min-h-screen bg-[#07080a] text-[#f0f2f5] flex flex-col lg:flex-row">
+    <div className="min-h-screen bg-[#090a0c] text-[#f2f0ec] flex flex-col lg:flex-row">
+      {/* Toast Notification */}
       {toast && (
         <div
-          className={`fixed bottom-6 right-6 z-50 flex items-center gap-2.5 rounded-sm border px-5 py-3 font-mono-tech text-[11px] uppercase tracking-[0.16em] shadow-2xl ${
+          className={`fixed bottom-6 right-6 z-50 flex items-center gap-2.5 rounded-lg border px-4 py-3 text-xs font-medium shadow-2xl backdrop-blur-md ${
             toast.type === "success"
-              ? "border-[#e8b95c]/50 bg-[#0e1014] text-[#f0f2f5]"
-              : "border-red-500/40 bg-red-950/90 text-red-100"
+              ? "border-[#c8a96b]/40 bg-[#141518]/95 text-[#f2f0ec]"
+              : "border-red-500/40 bg-red-950/95 text-red-100"
           }`}
         >
           <CheckCircle2
-            className={`h-4 w-4 ${
-              toast.type === "success" ? "text-[#e8b95c]" : "text-red-400"
+            className={`h-4 w-4 shrink-0 ${
+              toast.type === "success" ? "text-[#c8a96b]" : "text-red-400"
             }`}
           />
           {toast.text}
         </div>
       )}
 
-      {/* Sidebar */}
-      <aside className="w-full lg:w-64 shrink-0 border-b lg:border-b-0 lg:border-r border-[#f0f2f5]/10 bg-[#0b0d11] p-6 flex flex-col justify-between">
+      {/* Upload Progress Floating Banner */}
+      {uploading && (
+        <div className="fixed top-5 right-5 z-50 w-72 rounded-lg border border-[#c8a96b]/40 bg-[#121316]/95 p-4 shadow-2xl backdrop-blur-md space-y-2">
+          <div className="flex items-center justify-between text-xs font-medium">
+            <span className="text-[#f2f0ec]">{uploadLabel}</span>
+            <span className="text-[#c8a96b]">{uploadProgress}%</span>
+          </div>
+          <div className="h-1.5 w-full overflow-hidden rounded-full bg-white/10">
+            <div
+              className="h-full bg-[#c8a96b] transition-all duration-200"
+              style={{ width: `${uploadProgress}%` }}
+            />
+          </div>
+        </div>
+      )}
+
+      {/* Clean Fixed Sidebar (Desktop) / Top Header Bar (Mobile) */}
+      <aside className="w-full lg:w-64 shrink-0 border-b lg:border-b-0 lg:border-r border-white/[0.08] bg-[#0d0e11] p-4 lg:p-6 flex flex-col justify-between">
         <div>
-          <div className="flex items-center gap-3 pb-6 border-b border-[#f0f2f5]/10">
-            <span className="inline-flex h-9 w-9 items-center justify-center rounded-sm border border-[#e8b95c]/50 bg-[#e8b95c]/10 text-[#e8b95c]">
-              <Aperture className="h-4 w-4" />
-            </span>
-            <div>
-              <p className="font-mono-tech text-[10px] uppercase tracking-[0.22em] text-[#e8b95c]">
-                DOP Studio CMS
-              </p>
-              <p className="text-xs font-medium truncate max-w-[140px]">
-                {profile.name}
-              </p>
+          <div className="flex items-center justify-between lg:justify-start gap-3 pb-4 lg:pb-6 border-b border-white/[0.08]">
+            <div className="flex items-center gap-3 min-w-0">
+              <img
+                src={profile.portraitUrl || "/images/IMG_8581.PNG"}
+                alt={profile.name}
+                className="h-9 w-9 rounded-full object-cover object-top border border-[#c8a96b]/50 shrink-0"
+              />
+              <div className="min-w-0">
+                <p className="text-xs font-semibold text-[#f2f0ec] truncate">
+                  {profile.name}
+                </p>
+                <p className="text-[11px] text-[#8d9098]">Admin Studio</p>
+              </div>
             </div>
+            <Link
+              href="/"
+              target="_blank"
+              className="lg:hidden inline-flex items-center gap-1.5 rounded-md border border-white/10 px-2.5 py-1.5 text-[11px] font-medium text-[#f2f0ec]"
+            >
+              <ExternalLink className="h-3 w-3" /> Site
+            </Link>
           </div>
 
-          <nav className="mt-6 flex lg:flex-col gap-1.5 overflow-x-auto pb-2 lg:pb-0">
-            {tabs.map((t) => (
-              <button
-                key={t.id}
-                onClick={() => setTab(t.id)}
-                className={`flex items-center justify-between gap-3 rounded-sm px-3.5 py-2.5 font-mono-tech text-[11px] uppercase tracking-[0.14em] transition whitespace-nowrap cursor-pointer ${
-                  tab === t.id
-                    ? "bg-[#e8b95c] text-[#07080a] font-medium"
-                    : "text-[#8b929e] hover:bg-[#13161c] hover:text-[#f0f2f5]"
-                }`}
-              >
-                <span className="flex items-center gap-2.5">
-                  {t.icon} {t.label}
-                </span>
-                {t.badge !== undefined && (
-                  <span
-                    className={`rounded-sm px-1.5 py-0.5 text-[10px] ${
-                      tab === t.id
-                        ? "bg-black/20 text-[#07080a]"
-                        : "bg-[#f0f2f5]/10 text-[#f0f2f5]/80"
-                    }`}
-                  >
-                    {t.badge}
+          <nav className="mt-4 lg:mt-6 flex lg:flex-col gap-1 overflow-x-auto pb-1 lg:pb-0">
+            {navItems.map((item) => {
+              const active = tab === item.id;
+              return (
+                <button
+                  key={item.id}
+                  onClick={() => setTab(item.id)}
+                  className={`flex items-center justify-between gap-2.5 rounded-lg px-3.5 py-2.5 text-xs font-medium transition whitespace-nowrap cursor-pointer ${
+                    active
+                      ? "bg-[#c8a96b] text-[#090a0c]"
+                      : "text-[#9ca0a8] hover:bg-white/[0.05] hover:text-[#f2f0ec]"
+                  }`}
+                >
+                  <span className="flex items-center gap-2.5">
+                    {item.icon}
+                    {item.label}
                   </span>
-                )}
-              </button>
-            ))}
+                  {item.badge !== undefined && (
+                    <span
+                      className={`rounded-full px-2 py-0.5 text-[10px] font-semibold ${
+                        active
+                          ? "bg-black/20 text-[#090a0c]"
+                          : "bg-white/10 text-[#d8dadf]"
+                      }`}
+                    >
+                      {item.badge}
+                    </span>
+                  )}
+                </button>
+              );
+            })}
           </nav>
         </div>
 
-        <div className="mt-6 pt-6 border-t border-[#f0f2f5]/10 space-y-3">
-          <p className="text-[11px] text-[#555c68] truncate">
-            {isPreviewMode ? "UI Preview (No Firebase)" : user?.email}
+        <div className="hidden lg:block pt-6 border-t border-white/[0.08] space-y-3">
+          <p className="text-[11px] text-[#6d7078] truncate">
+            {isPreviewMode ? "Preview Mode" : user?.email}
           </p>
           <div className="flex items-center gap-2">
             <Link
               href="/"
               target="_blank"
-              className="flex-1 inline-flex items-center justify-center gap-1.5 rounded-sm border border-[#f0f2f5]/15 px-3 py-2 font-mono-tech text-[10px] uppercase tracking-[0.16em] hover:border-[#e8b95c] hover:text-[#e8b95c]"
+              className="flex-1 inline-flex items-center justify-center gap-1.5 rounded-lg border border-white/10 bg-white/[0.02] px-3 py-2 text-xs font-medium text-[#f2f0ec] transition hover:border-[#c8a96b]/60 hover:text-[#c8a96b]"
             >
-              <ExternalLink className="h-3 w-3" /> Live Site
+              <ExternalLink className="h-3.5 w-3.5" /> View Live Site
             </Link>
             {!isPreviewMode && (
               <button
@@ -438,708 +524,974 @@ export function DopAdminDashboard() {
                   await logout();
                   router.replace("/admin/login");
                 }}
-                className="rounded-sm border border-[#f0f2f5]/15 p-2 text-[#8b929e] hover:border-red-400/50 hover:text-red-300 cursor-pointer"
+                className="rounded-lg border border-white/10 p-2 text-[#9ca0a8] transition hover:border-red-500/40 hover:text-red-300 cursor-pointer"
                 title="Sign Out"
               >
-                <LogOut className="h-3.5 w-3.5" />
+                <LogOut className="h-4 w-4" />
               </button>
             )}
           </div>
         </div>
       </aside>
 
-      {/* Main Content */}
-      <main className="flex-1 overflow-y-auto p-6 md:p-10">
+      {/* Main Content Area */}
+      <main className="flex-1 overflow-y-auto p-5 sm:p-8 lg:p-10">
         {dataLoading ? (
-          <div className="flex items-center justify-center py-28 text-[#e8b95c]">
+          <div className="flex items-center justify-center py-32 text-[#c8a96b]">
             <Loader2 className="h-6 w-6 animate-spin" />
           </div>
         ) : (
-          <div className="mx-auto max-w-5xl space-y-8">
+          <div className="mx-auto max-w-5xl space-y-6">
+            {/* ================ OVERVIEW ================ */}
             {tab === "overview" && (
-              <div className="space-y-8">
-                <div className="flex flex-wrap items-end justify-between gap-4 border-b border-[#f0f2f5]/10 pb-6">
+              <div className="space-y-6">
+                <div className="flex flex-wrap items-center justify-between gap-4">
                   <div>
-                    <p className="font-mono-tech text-[10px] uppercase tracking-[0.26em] text-[#e8b95c]">
-                      Dashboard
-                    </p>
-                    <h1 className="mt-1 text-3xl font-medium">
-                      Camera Department Overview
+                    <h1 className="text-2xl sm:text-3xl font-semibold tracking-tight text-[#f2f0ec]">
+                      Welcome back
                     </h1>
+                    <p className="mt-1 text-sm text-[#8d9098]">
+                      Manage everything on your portfolio from one clean studio.
+                    </p>
                   </div>
-                  <span
-                    className={`inline-flex items-center gap-2 rounded-sm border px-3 py-1.5 font-mono-tech text-[10px] uppercase tracking-[0.18em] ${
-                      source === "firestore"
-                        ? "border-emerald-500/40 bg-emerald-950/30 text-emerald-300"
-                        : "border-[#e8b95c]/40 bg-[#e8b95c]/10 text-[#e8b95c]"
-                    }`}
-                  >
-                    <Database className="h-3 w-3" />
-                    {source === "firestore"
-                      ? "Firestore Connected"
-                      : "Preview Mock Data"}
-                  </span>
+                  <div className="flex flex-wrap items-center gap-2">
+                    <StatusPill
+                      ok={source === "firestore"}
+                      label={
+                        source === "firestore"
+                          ? "Firestore Live"
+                          : "Firestore Empty"
+                      }
+                    />
+                    <StatusPill
+                      ok={cloudinaryReady}
+                      label={
+                        cloudinaryReady
+                          ? "Cloudinary Ready"
+                          : "Cloudinary Needed"
+                      }
+                    />
+                  </div>
                 </div>
 
-                {isPreviewMode && (
-                  <div className="rounded-sm border border-[#e8b95c]/45 bg-[#e8b95c]/10 p-4 text-xs text-[#f0f2f5]/90">
-                    <span className="font-mono-tech text-[10px] uppercase tracking-[0.2em] text-[#e8b95c] mr-2">
-                      UI Preview Mode
-                    </span>
-                    You&apos;re viewing the Admin Studio without login because Firebase keys aren&apos;t configured in <code>.env.local</code> yet. Once Firebase is connected, this route requires Firebase Auth login.
-                  </div>
-                )}
-
                 {source === "seed" && !isPreviewMode && (
-                  <div className="rounded-sm border border-[#e8b95c]/40 bg-[#e8b95c]/10 p-6 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
-                    <div className="space-y-1">
-                      <h3 className="font-mono-tech text-xs uppercase tracking-[0.2em] text-[#e8b95c]">
-                        Seed DOP Collections to Firestore
+                  <div className="rounded-xl border border-[#c8a96b]/30 bg-[#c8a96b]/[0.06] p-5 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+                    <div>
+                      <h3 className="text-sm font-semibold text-[#e0c790]">
+                        Initialize your Firestore profile
                       </h3>
-                      <p className="text-xs text-[#8b929e] max-w-xl">
-                        Populates <code>dop_profile</code>,{" "}
-                        <code>dop_works</code>, and <code>dop_gear</code>{" "}
-                        without touching your Director portfolio collections.
+                      <p className="mt-0.5 text-xs text-[#a9a49c]">
+                        Save the base profile document once so changes reflect
+                        live immediately.
                       </p>
                     </div>
                     <button
                       onClick={handleSeed}
                       disabled={saving}
-                      className="shrink-0 inline-flex items-center gap-2 rounded-sm bg-[#e8b95c] px-5 py-2.5 font-mono-tech text-[11px] font-medium uppercase tracking-[0.18em] text-[#07080a] cursor-pointer"
+                      className="shrink-0 inline-flex items-center gap-2 rounded-lg bg-[#c8a96b] px-4 py-2 text-xs font-semibold text-[#090a0c] hover:bg-[#e0c790] cursor-pointer"
                     >
                       <Database className="h-3.5 w-3.5" />
-                      {saving ? "Seeding..." : "Seed DOP Data"}
+                      {saving ? "Saving…" : "Initialize Profile"}
                     </button>
                   </div>
                 )}
 
-                <div className="grid gap-5 sm:grid-cols-3">
-                  {[
-                    { label: "Shot Projects", val: works.length, t: "works" as AdminTab },
-                    { label: "Gear Items", val: gear.length, t: "gear" as AdminTab },
-                    { label: "Unread Bookings", val: unread, t: "inquiries" as AdminTab },
-                  ].map((s) => (
+                {/* Quick Stats */}
+                <div className="grid gap-4 grid-cols-2 lg:grid-cols-4">
+                  <StatCard
+                    label="Projects"
+                    value={works.length}
+                    onClick={() => setTab("works")}
+                  />
+                  <StatCard
+                    label="Camera Kit"
+                    value={gear.length}
+                    onClick={() => setTab("gear")}
+                  />
+                  <StatCard
+                    label="Services"
+                    value={profile.services?.length || 0}
+                    onClick={() => {
+                      setTab("content");
+                      setContentSub("services");
+                    }}
+                  />
+                  <StatCard
+                    label="Unread Bookings"
+                    value={unread}
+                    accent={unread > 0}
+                    onClick={() => setTab("inquiries")}
+                  />
+                </div>
+
+                {/* Quick Actions */}
+                <div className="rounded-xl border border-white/[0.08] bg-[#101114] p-6 space-y-4">
+                  <h2 className="text-sm font-semibold text-[#f2f0ec]">
+                    Quick Actions
+                  </h2>
+                  <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
+                    <QuickBtn
+                      icon={<Plus className="h-4 w-4" />}
+                      label="Add Project"
+                      desc="New film, reel, or edit"
+                      onClick={() => {
+                        setTab("works");
+                        openNewWork();
+                      }}
+                    />
+                    <QuickBtn
+                      icon={<Camera className="h-4 w-4" />}
+                      label="Add Gear"
+                      desc="Camera, lens, or suite"
+                      onClick={() => {
+                        setTab("gear");
+                        setEditingGear({
+                          id: `new-${Date.now()}`,
+                          category: "Cameras",
+                          name: "",
+                          specs: "",
+                          owned: true,
+                          order: gear.length,
+                        });
+                      }}
+                    />
+                    <QuickBtn
+                      icon={<ImageIcon className="h-4 w-4" />}
+                      label="Portrait & Reel"
+                      desc="Upload via Cloudinary"
+                      onClick={() => {
+                        setTab("profile");
+                        setProfileSub("media");
+                      }}
+                    />
+                    <QuickBtn
+                      icon={<Layers className="h-4 w-4" />}
+                      label="Services & Process"
+                      desc="Edit flow & marquee"
+                      onClick={() => setTab("content")}
+                    />
+                  </div>
+                </div>
+
+                {/* Recent Bookings Preview */}
+                <div className="rounded-xl border border-white/[0.08] bg-[#101114] p-6 space-y-4">
+                  <div className="flex items-center justify-between">
+                    <h2 className="text-sm font-semibold text-[#f2f0ec]">
+                      Recent Bookings
+                    </h2>
                     <button
-                      key={s.label}
-                      onClick={() => setTab(s.t)}
-                      className="rounded-sm border border-[#f0f2f5]/12 bg-[#0e1014] p-6 text-left hover:border-[#e8b95c]/50 cursor-pointer"
+                      onClick={() => setTab("inquiries")}
+                      className="text-xs font-medium text-[#c8a96b] hover:underline cursor-pointer"
                     >
-                      <p className="font-mono-tech text-[10px] uppercase tracking-[0.2em] text-[#8b929e]">
-                        {s.label}
-                      </p>
-                      <p className="mt-3 text-4xl font-medium">{s.val}</p>
+                      View all →
                     </button>
-                  ))}
+                  </div>
+                  {inquiries.length === 0 ? (
+                    <p className="text-xs text-[#6d7078] py-4">
+                      No booking inquiries yet. Messages from your Contact form
+                      will appear here.
+                    </p>
+                  ) : (
+                    <div className="divide-y divide-white/[0.06]">
+                      {inquiries.slice(0, 3).map((inq) => (
+                        <div
+                          key={inq.id}
+                          className="flex flex-wrap items-center justify-between gap-3 py-3"
+                        >
+                          <div className="min-w-0">
+                            <p className="text-sm font-medium text-[#f2f0ec] flex items-center gap-2">
+                              {!inq.read && (
+                                <span className="h-2 w-2 rounded-full bg-[#c8a96b]" />
+                              )}
+                              {inq.name} —{" "}
+                              <span className="text-[#9ca0a8] font-normal">
+                                {inq.shootType}
+                              </span>
+                            </p>
+                            <p className="text-xs text-[#6d7078] truncate max-w-lg">
+                              {inq.message}
+                            </p>
+                          </div>
+                          <span className="text-[11px] text-[#6d7078]">
+                            {formatShortDate(inq.createdAt)}
+                          </span>
+                        </div>
+                      ))}
+                    </div>
+                  )}
                 </div>
               </div>
             )}
 
+            {/* ================ PROFILE & REEL ================ */}
             {tab === "profile" && (
               <form onSubmit={handleSaveProfile} className="space-y-6">
-                <div className="flex flex-wrap items-end justify-between gap-4 border-b border-[#f0f2f5]/10 pb-6">
+                <div className="flex flex-wrap items-center justify-between gap-4">
                   <div>
-                    <p className="font-mono-tech text-[10px] uppercase tracking-[0.26em] text-[#e8b95c]">
-                      Identity &amp; Telemetry
+                    <h1 className="text-2xl font-semibold">Profile &amp; Reel</h1>
+                    <p className="text-sm text-[#8d9098]">
+                      Organized into clean sections — edit and click Save.
                     </p>
-                    <h1 className="mt-1 text-3xl font-medium">
-                      Profile &amp; Showreel
-                    </h1>
                   </div>
                   <button
                     type="submit"
                     disabled={saving}
-                    className="inline-flex items-center gap-2 rounded-sm bg-[#e8b95c] px-6 py-2.5 font-mono-tech text-[11px] font-medium uppercase tracking-[0.2em] text-[#07080a] cursor-pointer"
+                    className="inline-flex items-center gap-2 rounded-lg bg-[#c8a96b] px-5 py-2.5 text-xs font-semibold text-[#090a0c] hover:bg-[#e0c790] disabled:opacity-50 cursor-pointer"
                   >
                     <Save className="h-3.5 w-3.5" />
-                    {saving ? "Saving..." : "Save Profile"}
+                    {saving ? "Saving…" : "Save Changes"}
                   </button>
                 </div>
 
-                <div className="grid gap-5 md:grid-cols-2 rounded-sm border border-[#f0f2f5]/12 bg-[#0e1014] p-6">
-                  <Field
-                    label="Full Name"
-                    value={profile.name}
-                    onChange={(v) => setProfile({ ...profile, name: v })}
-                  />
-                  <Field
-                    label="Title"
-                    value={profile.title}
-                    onChange={(v) => setProfile({ ...profile, title: v })}
-                  />
-                  <Field
-                    label="Telemetry Line"
-                    value={profile.telemetryLine}
-                    onChange={(v) =>
-                      setProfile({ ...profile, telemetryLine: v })
-                    }
-                  />
-                  <div className="md:col-span-2 flex flex-col sm:flex-row gap-3 sm:items-end">
-                    <div className="flex-1">
+                {/* Clean Sub-Tabs */}
+                <SubTabBar
+                  value={profileSub}
+                  onChange={setProfileSub}
+                  options={[
+                    { id: "identity", label: "Identity & Hero" },
+                    { id: "media", label: "Portrait & Showreel" },
+                    { id: "bio", label: "Bio & Philosophy" },
+                    { id: "contact", label: "Contact & Socials" },
+                  ]}
+                />
+
+                <div className="rounded-xl border border-white/[0.08] bg-[#101114] p-6 space-y-5">
+                  {profileSub === "identity" && (
+                    <div className="grid gap-5 sm:grid-cols-2">
                       <Field
-                        label="Showreel Video URL (Cloudinary, YouTube, or Vimeo)"
-                        value={profile.reelUrl}
-                        onChange={(v) => setProfile({ ...profile, reelUrl: v })}
+                        label="Full Name"
+                        value={profile.name}
+                        onChange={(v) => setProfile({ ...profile, name: v })}
                       />
-                    </div>
-                    <label className="inline-flex items-center gap-2 rounded-sm border border-[#e8b95c]/45 bg-[#e8b95c]/10 px-4 py-2.5 font-mono-tech text-[10px] uppercase tracking-[0.16em] text-[#e8b95c] hover:bg-[#e8b95c] hover:text-[#07080a] transition cursor-pointer whitespace-nowrap">
-                      <Video className="h-3.5 w-3.5" />
-                      {uploading ? `${uploadProgress}%` : "Upload Reel Video"}
-                      <input
-                        type="file"
-                        accept="video/*"
-                        disabled={uploading}
-                        className="hidden"
-                        onChange={(e) => {
-                          const file = e.target.files?.[0];
-                          if (file)
-                            handleUpload(file, "video", "nithish-dop/reels", (url) =>
-                              setProfile((p) => ({ ...p, reelUrl: url }))
-                            );
-                        }}
-                      />
-                    </label>
-                  </div>
-                  <Field
-                    label="Reel Year"
-                    value={profile.reelYear}
-                    onChange={(v) => setProfile({ ...profile, reelYear: v })}
-                  />
-                  <Field
-                    label="Reel Runtime"
-                    value={profile.reelRuntime}
-                    onChange={(v) => setProfile({ ...profile, reelRuntime: v })}
-                  />
-                  <div className="md:col-span-2">
-                    <Field
-                      label="Hero Headline"
-                      value={profile.heroHeadline}
-                      onChange={(v) =>
-                        setProfile({ ...profile, heroHeadline: v })
-                      }
-                    />
-                  </div>
-                  <div className="md:col-span-2">
-                    <TextArea
-                      label="Hero Subheadline"
-                      value={profile.heroSubheadline}
-                      onChange={(v) =>
-                        setProfile({ ...profile, heroSubheadline: v })
-                      }
-                    />
-                  </div>
-                  <div className="md:col-span-2 flex flex-col sm:flex-row gap-3 sm:items-end">
-                    <div className="flex-1">
                       <Field
-                        label="Portrait URL (Cloudinary or external URL)"
-                        value={profile.portraitUrl}
+                        label="Title / Role"
+                        value={profile.title}
+                        onChange={(v) => setProfile({ ...profile, title: v })}
+                      />
+                      <Field
+                        label="Base Location"
+                        value={profile.baseLocation}
                         onChange={(v) =>
-                          setProfile({ ...profile, portraitUrl: v })
+                          setProfile({ ...profile, baseLocation: v })
                         }
                       />
-                    </div>
-                    <label className="inline-flex items-center gap-2 rounded-sm border border-[#f0f2f5]/20 px-4 py-2.5 font-mono-tech text-[10px] uppercase tracking-[0.16em] hover:border-[#e8b95c] hover:text-[#e8b95c] cursor-pointer whitespace-nowrap">
-                      <Upload className="h-3.5 w-3.5" />
-                      {uploading ? `${uploadProgress}%` : "Upload Portrait"}
-                      <input
-                        type="file"
-                        accept="image/*"
-                        disabled={uploading}
-                        className="hidden"
-                        onChange={(e) => {
-                          const file = e.target.files?.[0];
-                          if (file)
-                            handleUpload(
-                              file,
-                              "image",
-                              "nithish-dop/portraits",
-                              (url) =>
-                                setProfile((p) => ({ ...p, portraitUrl: url }))
-                            );
-                        }}
+                      <Field
+                        label="Travel Availability"
+                        value={profile.travelReady}
+                        onChange={(v) =>
+                          setProfile({ ...profile, travelReady: v })
+                        }
                       />
-                    </label>
-                  </div>
-                  {profile.portraitUrl && (
-                    <div className="md:col-span-2 flex items-center gap-4 rounded-sm border border-[#f0f2f5]/10 bg-[#07080a] p-3">
-                      <img
-                        src={profile.portraitUrl}
-                        alt="Portrait preview"
-                        className="h-14 w-14 rounded-full object-cover object-top border border-[#e8b95c]/40"
-                      />
-                      <span className="font-mono-tech text-[10px] uppercase tracking-[0.16em] text-[#8b929e] truncate flex-1">
-                        {profile.portraitUrl}
-                      </span>
-                    </div>
-                  )}
-                  {!cloudinaryReady && (
-                    <div className="md:col-span-2 rounded-sm border border-[#e8b95c]/30 bg-[#e8b95c]/[0.06] px-4 py-2.5 text-[11px] text-[#8b929e]">
-                      <span className="font-mono-tech text-[10px] uppercase tracking-[0.18em] text-[#e8b95c] mr-2">
-                        Cloudinary Setup
-                      </span>
-                      Add <code>NEXT_PUBLIC_CLOUDINARY_CLOUD_NAME</code> and{" "}
-                      <code>NEXT_PUBLIC_CLOUDINARY_UPLOAD_PRESET</code> in{" "}
-                      <code>.env.local</code> to enable direct image &amp; video uploads.
-                    </div>
-                  )}
-                  {uploading && (
-                    <div className="md:col-span-2 space-y-1.5">
-                      <div className="flex justify-between font-mono-tech text-[10px] uppercase tracking-[0.18em] text-[#e8b95c]">
-                        <span>{uploadLabel}</span>
-                        <span>{uploadProgress}%</span>
-                      </div>
-                      <div className="h-1.5 w-full overflow-hidden rounded-full bg-[#f0f2f5]/10">
-                        <div
-                          className="h-full bg-[#e8b95c] transition-all duration-200"
-                          style={{ width: `${uploadProgress}%` }}
-                        />
-                      </div>
-                    </div>
-                  )}
-                  <div className="md:col-span-2">
-                    <TextArea
-                      label="Visual Philosophy"
-                      value={profile.visualPhilosophy}
-                      onChange={(v) =>
-                        setProfile({ ...profile, visualPhilosophy: v })
-                      }
-                    />
-                  </div>
-                  <div className="md:col-span-2">
-                    <TextArea
-                      label="Bio"
-                      rows={5}
-                      value={profile.bio}
-                      onChange={(v) => setProfile({ ...profile, bio: v })}
-                    />
-                  </div>
-                  <Field
-                    label="Email"
-                    value={profile.email}
-                    onChange={(v) => setProfile({ ...profile, email: v })}
-                  />
-                  <Field
-                    label="Phone"
-                    value={profile.phone}
-                    onChange={(v) => setProfile({ ...profile, phone: v })}
-                  />
-                  <Field
-                    label="Base Location"
-                    value={profile.baseLocation}
-                    onChange={(v) =>
-                      setProfile({ ...profile, baseLocation: v })
-                    }
-                  />
-                  <Field
-                    label="Travel Ready"
-                    value={profile.travelReady}
-                    onChange={(v) => setProfile({ ...profile, travelReady: v })}
-                  />
-                  <div className="md:col-span-2 border-t border-[#f0f2f5]/10 pt-4 mt-2">
-                    <p className="font-mono-tech text-[10px] uppercase tracking-[0.22em] text-[#e8b95c]">
-                      Social &amp; Profile Links
-                    </p>
-                  </div>
-                  <Field
-                    label="Instagram URL"
-                    value={profile.socials.instagram}
-                    onChange={(v) =>
-                      setProfile({
-                        ...profile,
-                        socials: { ...profile.socials, instagram: v },
-                      })
-                    }
-                  />
-                  <Field
-                    label="Vimeo URL"
-                    value={profile.socials.vimeo}
-                    onChange={(v) =>
-                      setProfile({
-                        ...profile,
-                        socials: { ...profile.socials, vimeo: v },
-                      })
-                    }
-                  />
-                  <Field
-                    label="YouTube URL"
-                    value={profile.socials.youtube}
-                    onChange={(v) =>
-                      setProfile({
-                        ...profile,
-                        socials: { ...profile.socials, youtube: v },
-                      })
-                    }
-                  />
-                  <Field
-                    label="IMDb URL"
-                    value={profile.socials.imdb}
-                    onChange={(v) =>
-                      setProfile({
-                        ...profile,
-                        socials: { ...profile.socials, imdb: v },
-                      })
-                    }
-                  />
-                  <Field
-                    label="Behance URL"
-                    value={profile.socials.behance}
-                    onChange={(v) =>
-                      setProfile({
-                        ...profile,
-                        socials: { ...profile.socials, behance: v },
-                      })
-                    }
-                  />
-                  <Field
-                    label="LinkedIn URL"
-                    value={profile.socials.linkedin}
-                    onChange={(v) =>
-                      setProfile({
-                        ...profile,
-                        socials: { ...profile.socials, linkedin: v },
-                      })
-                    }
-                  />
-                </div>
-              </form>
-            )}
-
-            {tab === "content" && (
-              <form onSubmit={handleSaveProfile} className="space-y-8">
-                <div className="flex flex-wrap items-end justify-between gap-4 border-b border-[#f0f2f5]/10 pb-6">
-                  <div>
-                    <p className="font-mono-tech text-[10px] uppercase tracking-[0.26em] text-[#e8b95c]">
-                      Site Copy &amp; Flow
-                    </p>
-                    <h1 className="mt-1 text-3xl font-medium">
-                      Marquee, Services &amp; Process
-                    </h1>
-                  </div>
-                  <button
-                    type="submit"
-                    disabled={saving}
-                    className="inline-flex items-center gap-2 rounded-sm bg-[#e8b95c] px-6 py-2.5 font-mono-tech text-[11px] font-medium uppercase tracking-[0.2em] text-[#07080a] cursor-pointer"
-                  >
-                    <Save className="h-3.5 w-3.5" />
-                    {saving ? "Saving..." : "Save Changes"}
-                  </button>
-                </div>
-
-                {/* Craft Marquee Ticker */}
-                <div className="rounded-sm border border-[#f0f2f5]/12 bg-[#0e1014] p-6 space-y-3">
-                  <p className="font-mono-tech text-[10px] uppercase tracking-[0.22em] text-[#e8b95c]">
-                    Opening Hero Marquee Keywords (One per line)
-                  </p>
-                  <TextArea
-                    label="Scrolling Ticker Words"
-                    rows={5}
-                    value={(profile.craftTicker || []).join("\n")}
-                    onChange={(v) =>
-                      setProfile({
-                        ...profile,
-                        craftTicker: v
-                          .split("\n")
-                          .map((s) => s.trim())
-                          .filter(Boolean),
-                      })
-                    }
-                  />
-                </div>
-
-                {/* WHAT I DO Services */}
-                <div className="rounded-sm border border-[#f0f2f5]/12 bg-[#0e1014] p-6 space-y-5">
-                  <div className="flex items-center justify-between">
-                    <p className="font-mono-tech text-[10px] uppercase tracking-[0.22em] text-[#e8b95c]">
-                      WHAT I DO — Services Accordion
-                    </p>
-                    <button
-                      type="button"
-                      onClick={() =>
-                        setProfile({
-                          ...profile,
-                          services: [
-                            ...(profile.services || []),
-                            {
-                              num: String(
-                                (profile.services?.length || 0) + 1
-                              ).padStart(2, "0"),
-                              title: "New Service",
-                              tag: "Craft",
-                              desc: "",
-                              deliverables: [],
-                            },
-                          ],
-                        })
-                      }
-                      className="inline-flex items-center gap-1.5 rounded-sm border border-[#e8b95c]/45 px-3 py-1.5 font-mono-tech text-[10px] uppercase tracking-[0.16em] text-[#e8b95c] cursor-pointer"
-                    >
-                      <Plus className="h-3 w-3" /> Add Service
-                    </button>
-                  </div>
-
-                  <div className="space-y-4">
-                    {(profile.services || []).map((svc, idx) => (
-                      <div
-                        key={idx}
-                        className="rounded-sm border border-[#f0f2f5]/10 bg-[#07080a] p-4 space-y-3"
-                      >
-                        <div className="flex items-center justify-between gap-2">
-                          <span className="font-mono-tech text-[10px] text-[#e8b95c]">
-                            Service {svc.num}
-                          </span>
-                          <button
-                            type="button"
-                            onClick={() =>
-                              setProfile({
-                                ...profile,
-                                services: profile.services.filter(
-                                  (_, i) => i !== idx
-                                ),
-                              })
-                            }
-                            className="text-[#8b929e] hover:text-red-300 cursor-pointer"
-                            title="Remove service"
-                          >
-                            <Trash2 className="h-3.5 w-3.5" />
-                          </button>
-                        </div>
-                        <div className="grid gap-3 sm:grid-cols-3">
-                          <Field
-                            label="Number"
-                            value={svc.num}
-                            onChange={(v) => {
-                              const next = [...profile.services];
-                              next[idx] = { ...svc, num: v };
-                              setProfile({ ...profile, services: next });
-                            }}
-                          />
-                          <Field
-                            label="Title"
-                            value={svc.title}
-                            onChange={(v) => {
-                              const next = [...profile.services];
-                              next[idx] = { ...svc, title: v };
-                              setProfile({ ...profile, services: next });
-                            }}
-                          />
-                          <Field
-                            label="Tag (e.g. On Set)"
-                            value={svc.tag}
-                            onChange={(v) => {
-                              const next = [...profile.services];
-                              next[idx] = { ...svc, tag: v };
-                              setProfile({ ...profile, services: next });
-                            }}
-                          />
-                        </div>
-                        <TextArea
-                          label="Description"
-                          rows={2}
-                          value={svc.desc}
-                          onChange={(v) => {
-                            const next = [...profile.services];
-                            next[idx] = { ...svc, desc: v };
-                            setProfile({ ...profile, services: next });
-                          }}
-                        />
+                      <div className="sm:col-span-2">
                         <Field
-                          label="Deliverables Pills (comma-separated)"
-                          value={(svc.deliverables || []).join(", ")}
-                          onChange={(v) => {
-                            const next = [...profile.services];
-                            next[idx] = {
-                              ...svc,
-                              deliverables: v
-                                .split(",")
-                                .map((s) => s.trim())
-                                .filter(Boolean),
-                            };
-                            setProfile({ ...profile, services: next });
-                          }}
+                          label="Technical Telemetry Line"
+                          value={profile.telemetryLine}
+                          onChange={(v) =>
+                            setProfile({ ...profile, telemetryLine: v })
+                          }
                         />
                       </div>
-                    ))}
-                  </div>
-                </div>
+                      <div className="sm:col-span-2">
+                        <TextArea
+                          label="Hero Subheadline (short intro)"
+                          rows={2}
+                          value={profile.heroSubheadline}
+                          onChange={(v) =>
+                            setProfile({ ...profile, heroSubheadline: v })
+                          }
+                        />
+                      </div>
+                    </div>
+                  )}
 
-                {/* OUR PROCESS Timeline */}
-                <div className="rounded-sm border border-[#f0f2f5]/12 bg-[#0e1014] p-6 space-y-5">
-                  <div className="flex items-center justify-between">
-                    <p className="font-mono-tech text-[10px] uppercase tracking-[0.22em] text-[#e8b95c]">
-                      OUR PROCESS — Timeline Stages
-                    </p>
-                    <button
-                      type="button"
-                      onClick={() =>
-                        setProfile({
-                          ...profile,
-                          processSteps: [
-                            ...(profile.processSteps || []),
-                            {
-                              step: String(
-                                (profile.processSteps?.length || 0) + 1
-                              ).padStart(2, "0"),
-                              title: "New Stage",
-                              desc: "",
-                            },
-                          ],
-                        })
-                      }
-                      className="inline-flex items-center gap-1.5 rounded-sm border border-[#e8b95c]/45 px-3 py-1.5 font-mono-tech text-[10px] uppercase tracking-[0.16em] text-[#e8b95c] cursor-pointer"
-                    >
-                      <Plus className="h-3 w-3" /> Add Stage
-                    </button>
-                  </div>
-
-                  <div className="space-y-4">
-                    {(profile.processSteps || []).map((st, idx) => (
-                      <div
-                        key={idx}
-                        className="rounded-sm border border-[#f0f2f5]/10 bg-[#07080a] p-4 space-y-3"
-                      >
-                        <div className="flex items-center justify-between">
-                          <span className="font-mono-tech text-[10px] text-[#e8b95c]">
-                            Stage {st.step}
-                          </span>
-                          <button
-                            type="button"
-                            onClick={() =>
-                              setProfile({
-                                ...profile,
-                                processSteps: profile.processSteps.filter(
-                                  (_, i) => i !== idx
-                                ),
-                              })
-                            }
-                            className="text-[#8b929e] hover:text-red-300 cursor-pointer"
-                            title="Remove stage"
-                          >
-                            <Trash2 className="h-3.5 w-3.5" />
-                          </button>
-                        </div>
-                        <div className="grid gap-3 sm:grid-cols-3">
+                  {profileSub === "media" && (
+                    <div className="space-y-6">
+                      {/* Portrait */}
+                      <div className="flex flex-col sm:flex-row gap-5 items-start sm:items-center rounded-lg border border-white/[0.07] bg-[#0a0b0e] p-5">
+                        <img
+                          src={profile.portraitUrl || "/images/IMG_8581.PNG"}
+                          alt="Portrait preview"
+                          className="h-20 w-20 rounded-full object-cover object-top border border-[#c8a96b]/50 shrink-0"
+                        />
+                        <div className="flex-1 w-full space-y-3">
                           <Field
-                            label="Step #"
-                            value={st.step}
-                            onChange={(v) => {
-                              const next = [...profile.processSteps];
-                              next[idx] = { ...st, step: v };
-                              setProfile({ ...profile, processSteps: next });
-                            }}
+                            label="Portrait Image URL"
+                            value={profile.portraitUrl}
+                            onChange={(v) =>
+                              setProfile({ ...profile, portraitUrl: v })
+                            }
+                            placeholder="https://res.cloudinary.com/..."
                           />
-                          <div className="sm:col-span-2">
-                            <Field
-                              label="Stage Title"
-                              value={st.title}
-                              onChange={(v) => {
-                                const next = [...profile.processSteps];
-                                next[idx] = { ...st, title: v };
-                                setProfile({ ...profile, processSteps: next });
+                          <label className="inline-flex items-center gap-2 rounded-lg border border-[#c8a96b]/45 bg-[#c8a96b]/10 px-4 py-2 text-xs font-medium text-[#e0c790] hover:bg-[#c8a96b] hover:text-[#090a0c] transition cursor-pointer">
+                            <Upload className="h-3.5 w-3.5" />
+                            Upload Portrait (Cloudinary)
+                            <input
+                              type="file"
+                              accept="image/*"
+                              disabled={uploading}
+                              className="hidden"
+                              onChange={(e) => {
+                                const f = e.target.files?.[0];
+                                if (f)
+                                  handleUpload(
+                                    f,
+                                    "image",
+                                    "nithish-dop/portraits",
+                                    (url) =>
+                                      setProfile((p) => ({
+                                        ...p,
+                                        portraitUrl: url,
+                                      }))
+                                  );
                               }}
                             />
+                          </label>
+                        </div>
+                      </div>
+
+                      {/* Showreel */}
+                      <div className="space-y-4 rounded-lg border border-white/[0.07] bg-[#0a0b0e] p-5">
+                        <div className="grid gap-4 sm:grid-cols-3">
+                          <div className="sm:col-span-2">
+                            <Field
+                              label="Showreel URL (Cloudinary / YouTube / Vimeo)"
+                              value={profile.reelUrl}
+                              onChange={(v) =>
+                                setProfile({ ...profile, reelUrl: v })
+                              }
+                              placeholder="https://..."
+                            />
+                          </div>
+                          <div className="flex items-end">
+                            <label className="w-full inline-flex items-center justify-center gap-2 rounded-lg border border-[#c8a96b]/45 bg-[#c8a96b]/10 px-4 py-2.5 text-xs font-medium text-[#e0c790] hover:bg-[#c8a96b] hover:text-[#090a0c] transition cursor-pointer">
+                              <Video className="h-3.5 w-3.5" />
+                              Upload Reel Video
+                              <input
+                                type="file"
+                                accept="video/*"
+                                disabled={uploading}
+                                className="hidden"
+                                onChange={(e) => {
+                                  const f = e.target.files?.[0];
+                                  if (f)
+                                    handleUpload(
+                                      f,
+                                      "video",
+                                      "nithish-dop/reels",
+                                      (url) =>
+                                        setProfile((p) => ({
+                                          ...p,
+                                          reelUrl: url,
+                                        }))
+                                    );
+                                }}
+                              />
+                            </label>
                           </div>
                         </div>
-                        <TextArea
-                          label="Description"
-                          rows={2}
-                          value={st.desc}
-                          onChange={(v) => {
-                            const next = [...profile.processSteps];
-                            next[idx] = { ...st, desc: v };
-                            setProfile({ ...profile, processSteps: next });
-                          }}
+
+                        <div className="grid gap-4 sm:grid-cols-2">
+                          <Field
+                            label="Reel Year (e.g. 2026)"
+                            value={profile.reelYear}
+                            onChange={(v) =>
+                              setProfile({ ...profile, reelYear: v })
+                            }
+                          />
+                          <Field
+                            label="Reel Duration (e.g. 02:14)"
+                            value={profile.reelRuntime}
+                            onChange={(v) =>
+                              setProfile({ ...profile, reelRuntime: v })
+                            }
+                          />
+                        </div>
+
+                        {profile.reelUrl && isDirectVideoUrl(profile.reelUrl) && (
+                          <video
+                            src={profile.reelUrl}
+                            controls
+                            className="mt-2 max-h-56 w-full rounded-lg bg-black"
+                          />
+                        )}
+                      </div>
+                    </div>
+                  )}
+
+                  {profileSub === "bio" && (
+                    <div className="space-y-5">
+                      <TextArea
+                        label="Visual Philosophy (Quote)"
+                        rows={3}
+                        value={profile.visualPhilosophy}
+                        onChange={(v) =>
+                          setProfile({ ...profile, visualPhilosophy: v })
+                        }
+                      />
+                      <TextArea
+                        label="About Biography"
+                        rows={6}
+                        value={profile.bio}
+                        onChange={(v) => setProfile({ ...profile, bio: v })}
+                      />
+                    </div>
+                  )}
+
+                  {profileSub === "contact" && (
+                    <div className="space-y-5">
+                      <div className="grid gap-5 sm:grid-cols-2">
+                        <Field
+                          label="Public Email"
+                          value={profile.email}
+                          onChange={(v) => setProfile({ ...profile, email: v })}
+                        />
+                        <div>
+                          <Field
+                            label="Phone / WhatsApp Number"
+                            value={profile.phone}
+                            onChange={(v) =>
+                              setProfile({ ...profile, phone: v })
+                            }
+                            placeholder="+91 98765 43210"
+                          />
+                          {whatsappPreview && (
+                            <p className="mt-1.5 text-[11px] text-emerald-400 flex items-center gap-1">
+                              <MessageCircle className="h-3 w-3" /> WhatsApp
+                              button auto-links to wa.me/{whatsappPreview}
+                            </p>
+                          )}
+                        </div>
+                      </div>
+                      <div className="border-t border-white/[0.07] pt-5 grid gap-4 sm:grid-cols-2">
+                        <Field
+                          label="Instagram URL"
+                          value={profile.socials.instagram}
+                          onChange={(v) =>
+                            setProfile({
+                              ...profile,
+                              socials: { ...profile.socials, instagram: v },
+                            })
+                          }
+                        />
+                        <Field
+                          label="Vimeo URL"
+                          value={profile.socials.vimeo}
+                          onChange={(v) =>
+                            setProfile({
+                              ...profile,
+                              socials: { ...profile.socials, vimeo: v },
+                            })
+                          }
+                        />
+                        <Field
+                          label="YouTube URL"
+                          value={profile.socials.youtube}
+                          onChange={(v) =>
+                            setProfile({
+                              ...profile,
+                              socials: { ...profile.socials, youtube: v },
+                            })
+                          }
+                        />
+                        <Field
+                          label="IMDb URL"
+                          value={profile.socials.imdb}
+                          onChange={(v) =>
+                            setProfile({
+                              ...profile,
+                              socials: { ...profile.socials, imdb: v },
+                            })
+                          }
+                        />
+                        <Field
+                          label="Behance URL"
+                          value={profile.socials.behance}
+                          onChange={(v) =>
+                            setProfile({
+                              ...profile,
+                              socials: { ...profile.socials, behance: v },
+                            })
+                          }
+                        />
+                        <Field
+                          label="LinkedIn URL"
+                          value={profile.socials.linkedin}
+                          onChange={(v) =>
+                            setProfile({
+                              ...profile,
+                              socials: { ...profile.socials, linkedin: v },
+                            })
+                          }
                         />
                       </div>
-                    ))}
-                  </div>
+                    </div>
+                  )}
                 </div>
               </form>
             )}
 
+            {/* ================ PROJECTS (WORK) ================ */}
             {tab === "works" && (
-              <div className="space-y-6">
-                <div className="flex flex-wrap items-end justify-between gap-4 border-b border-[#f0f2f5]/10 pb-6">
+              <div className="space-y-5">
+                <div className="flex flex-wrap items-center justify-between gap-4">
                   <div>
-                    <p className="font-mono-tech text-[10px] uppercase tracking-[0.26em] text-[#e8b95c]">
-                      Shot Archive
-                    </p>
-                    <h1 className="mt-1 text-3xl font-medium">
-                      Frames &amp; Projects
+                    <h1 className="text-2xl font-semibold">
+                      Projects ({works.length})
                     </h1>
+                    <p className="text-sm text-[#8d9098]">
+                      Add films, commercials, music videos &amp; upload clips.
+                    </p>
                   </div>
                   <button
                     onClick={openNewWork}
-                    className="inline-flex items-center gap-2 rounded-sm bg-[#e8b95c] px-5 py-2.5 font-mono-tech text-[11px] font-medium uppercase tracking-[0.18em] text-[#07080a] cursor-pointer"
+                    className="inline-flex items-center gap-2 rounded-lg bg-[#c8a96b] px-4 py-2.5 text-xs font-semibold text-[#090a0c] hover:bg-[#e0c790] cursor-pointer"
                   >
-                    <Plus className="h-3.5 w-3.5" /> Add Project
+                    <Plus className="h-4 w-4" /> Add Project
                   </button>
                 </div>
 
-                <div className="space-y-3">
-                  {works.map((w, idx) => (
-                    <div
-                      key={w.id}
-                      className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 rounded-sm border border-[#f0f2f5]/12 bg-[#0e1014] p-5"
-                    >
-                      <div>
-                        <p className="font-mono-tech text-[10px] uppercase tracking-[0.18em] text-[#e8b95c]">
-                          {w.category} · {w.camera} · {w.aspectRatio}
-                        </p>
-                        <h3 className="text-xl font-medium mt-1">{w.title}</h3>
-                        <p className="text-xs text-[#8b929e]">{w.lenses}</p>
-                      </div>
-                      <div className="flex items-center gap-2">
-                        <button
-                          onClick={() => moveRow(works, idx, -1, "dop_works")}
-                          disabled={idx === 0}
-                          className="p-2 border border-[#f0f2f5]/15 rounded-sm disabled:opacity-30 cursor-pointer"
-                        >
-                          <ArrowUp className="h-3.5 w-3.5" />
-                        </button>
-                        <button
-                          onClick={() => moveRow(works, idx, 1, "dop_works")}
-                          disabled={idx === works.length - 1}
-                          className="p-2 border border-[#f0f2f5]/15 rounded-sm disabled:opacity-30 cursor-pointer"
-                        >
-                          <ArrowDown className="h-3.5 w-3.5" />
-                        </button>
-                        <button
-                          onClick={() => {
-                            setEditingWork({ ...w });
-                            setCreditsText(
-                              (w.credits || [])
-                                .map((c) => `${c.role}: ${c.name}`)
-                                .join("\n")
-                            );
-                          }}
-                          className="rounded-sm border border-[#f0f2f5]/20 px-4 py-1.5 font-mono-tech text-[10px] uppercase tracking-[0.16em] hover:border-[#e8b95c] hover:text-[#e8b95c] cursor-pointer"
-                        >
-                          Edit
-                        </button>
-                        <button
-                          onClick={async () => {
-                            if (!window.confirm("Delete this project?")) return;
-                            await removeDopWork(w.id);
-                            await loadAll();
-                          }}
-                          className="p-2 border border-[#f0f2f5]/15 rounded-sm text-[#8b929e] hover:text-red-300 cursor-pointer"
-                        >
-                          <Trash2 className="h-3.5 w-3.5" />
-                        </button>
-                      </div>
-                    </div>
-                  ))}
+                {/* Search & Category Filter */}
+                <div className="flex flex-col sm:flex-row gap-3">
+                  <div className="relative flex-1">
+                    <Search className="absolute left-3.5 top-1/2 -translate-y-1/2 h-4 w-4 text-[#6d7078]" />
+                    <input
+                      type="text"
+                      value={workSearch}
+                      onChange={(e) => setWorkSearch(e.target.value)}
+                      placeholder="Search by title, camera, or client…"
+                      className="w-full rounded-lg border border-white/10 bg-[#101114] pl-10 pr-4 py-2.5 text-sm text-[#f2f0ec] placeholder-[#6d7078] outline-none focus:border-[#c8a96b]"
+                    />
+                  </div>
+                  <select
+                    value={workFilter}
+                    onChange={(e) => setWorkFilter(e.target.value)}
+                    className="rounded-lg border border-white/10 bg-[#101114] px-4 py-2.5 text-sm text-[#f2f0ec] outline-none focus:border-[#c8a96b]"
+                  >
+                    <option value="All">All Categories</option>
+                    {SHOOT_CATEGORIES.map((c) => (
+                      <option key={c} value={c}>
+                        {c}
+                      </option>
+                    ))}
+                  </select>
                 </div>
+
+                {filteredWorks.length === 0 ? (
+                  <div className="rounded-xl border border-white/[0.08] bg-[#101114] p-12 text-center text-sm text-[#8d9098]">
+                    No projects found. Click <strong>Add Project</strong> to
+                    create your first entry.
+                  </div>
+                ) : (
+                  <div className="space-y-3">
+                    {filteredWorks.map((w, idx) => (
+                      <div
+                        key={w.id}
+                        className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 rounded-xl border border-white/[0.08] bg-[#101114] p-4 transition hover:border-white/20"
+                      >
+                        <div className="flex items-center gap-4 min-w-0">
+                          <div className="h-16 w-24 shrink-0 overflow-hidden rounded-lg border border-white/10 bg-[#090a0c] flex items-center justify-center">
+                            {w.stillUrl ? (
+                              <img
+                                src={w.stillUrl}
+                                alt={w.title}
+                                className="h-full w-full object-cover"
+                              />
+                            ) : (
+                              <Film className="h-5 w-5 text-[#c8a96b]/50" />
+                            )}
+                          </div>
+                          <div className="min-w-0">
+                            <p className="text-[11px] font-medium text-[#c8a96b]">
+                              {w.category} · {w.year}
+                            </p>
+                            <h3 className="text-base font-semibold text-[#f2f0ec] truncate">
+                              {w.title}
+                            </h3>
+                            <p className="text-xs text-[#8d9098] truncate">
+                              {w.camera || "No camera set"}
+                              {w.videoUrl ? " · Video attached" : ""}
+                            </p>
+                          </div>
+                        </div>
+
+                        <div className="flex items-center gap-1.5">
+                          <IconBtn
+                            disabled={idx === 0 || workFilter !== "All"}
+                            onClick={() => moveRow(works, idx, -1, "dop_works")}
+                            title="Move up"
+                          >
+                            <ArrowUp className="h-3.5 w-3.5" />
+                          </IconBtn>
+                          <IconBtn
+                            disabled={
+                              idx === works.length - 1 || workFilter !== "All"
+                            }
+                            onClick={() => moveRow(works, idx, 1, "dop_works")}
+                            title="Move down"
+                          >
+                            <ArrowDown className="h-3.5 w-3.5" />
+                          </IconBtn>
+                          <button
+                            onClick={() => {
+                              setEditingWork({ ...w });
+                              setCreditsText(
+                                (w.credits || [])
+                                  .map((c) => `${c.role}: ${c.name}`)
+                                  .join("\n")
+                              );
+                            }}
+                            className="rounded-lg border border-white/12 px-3.5 py-2 text-xs font-medium text-[#f2f0ec] hover:border-[#c8a96b] hover:text-[#c8a96b] cursor-pointer"
+                          >
+                            Edit
+                          </button>
+                          <IconBtn
+                            danger
+                            onClick={async () => {
+                              if (!window.confirm("Delete this project?"))
+                                return;
+                              await removeDopWork(w.id);
+                              await loadAll();
+                            }}
+                            title="Delete"
+                          >
+                            <Trash2 className="h-3.5 w-3.5" />
+                          </IconBtn>
+                        </div>
+                      </div>
+                    ))}
+                  </div>
+                )}
               </div>
             )}
 
-            {tab === "gear" && (
-              <div className="space-y-6">
-                <div className="flex flex-wrap items-end justify-between gap-4 border-b border-[#f0f2f5]/10 pb-6">
+            {/* ================ SERVICES & FLOW ================ */}
+            {tab === "content" && (
+              <form onSubmit={handleSaveProfile} className="space-y-6">
+                <div className="flex flex-wrap items-center justify-between gap-4">
                   <div>
-                    <p className="font-mono-tech text-[10px] uppercase tracking-[0.26em] text-[#e8b95c]">
-                      Equipment Inventory
+                    <h1 className="text-2xl font-semibold">
+                      Services &amp; Flow
+                    </h1>
+                    <p className="text-sm text-[#8d9098]">
+                      Edit your Capabilities accordion, Process timeline, and
+                      opening ticker.
                     </p>
-                    <h1 className="mt-1 text-3xl font-medium">Gear Locker</h1>
+                  </div>
+                  <button
+                    type="submit"
+                    disabled={saving}
+                    className="inline-flex items-center gap-2 rounded-lg bg-[#c8a96b] px-5 py-2.5 text-xs font-semibold text-[#090a0c] hover:bg-[#e0c790] cursor-pointer"
+                  >
+                    <Save className="h-3.5 w-3.5" />
+                    {saving ? "Saving…" : "Save Changes"}
+                  </button>
+                </div>
+
+                <SubTabBar
+                  value={contentSub}
+                  onChange={setContentSub}
+                  options={[
+                    { id: "services", label: `What I Do (${profile.services?.length || 0})` },
+                    { id: "process", label: `Process Timeline (${profile.processSteps?.length || 0})` },
+                    { id: "marquee", label: "Hero Marquee" },
+                  ]}
+                />
+
+                {contentSub === "services" && (
+                  <div className="space-y-3">
+                    <div className="flex justify-end">
+                      <button
+                        type="button"
+                        onClick={() => {
+                          const nextIdx = profile.services?.length || 0;
+                          setProfile({
+                            ...profile,
+                            services: [
+                              ...(profile.services || []),
+                              {
+                                num: String(nextIdx + 1).padStart(2, "0"),
+                                title: "New Service",
+                                tag: "Craft",
+                                desc: "",
+                                deliverables: [],
+                              },
+                            ],
+                          });
+                          setExpandedServiceIdx(nextIdx);
+                        }}
+                        className="inline-flex items-center gap-1.5 rounded-lg border border-[#c8a96b]/45 px-3.5 py-2 text-xs font-medium text-[#e0c790] hover:bg-[#c8a96b]/10 cursor-pointer"
+                      >
+                        <Plus className="h-3.5 w-3.5" /> Add Service
+                      </button>
+                    </div>
+
+                    {(profile.services || []).map((svc, idx) => {
+                      const open = expandedServiceIdx === idx;
+                      return (
+                        <div
+                          key={idx}
+                          className="rounded-xl border border-white/[0.08] bg-[#101114] overflow-hidden"
+                        >
+                          <div
+                            onClick={() =>
+                              setExpandedServiceIdx(open ? null : idx)
+                            }
+                            className="flex items-center justify-between gap-4 p-4 cursor-pointer hover:bg-white/[0.02]"
+                          >
+                            <div className="flex items-center gap-3">
+                              <span className="text-xs font-semibold text-[#c8a96b]">
+                                {svc.num}
+                              </span>
+                              <span className="text-sm font-medium">
+                                {svc.title || "Untitled"}
+                              </span>
+                              <span className="rounded-full bg-white/[0.06] px-2.5 py-0.5 text-[10px] text-[#9ca0a8]">
+                                {svc.tag}
+                              </span>
+                            </div>
+                            <div className="flex items-center gap-2">
+                              <IconBtn
+                                danger
+                                onClick={(e) => {
+                                  e.stopPropagation();
+                                  setProfile({
+                                    ...profile,
+                                    services: profile.services.filter(
+                                      (_, i) => i !== idx
+                                    ),
+                                  });
+                                }}
+                                title="Delete service"
+                              >
+                                <Trash2 className="h-3.5 w-3.5" />
+                              </IconBtn>
+                              <ChevronDown
+                                className={`h-4 w-4 text-[#8d9098] transition-transform ${
+                                  open ? "rotate-180" : ""
+                                }`}
+                              />
+                            </div>
+                          </div>
+
+                          {open && (
+                            <div className="border-t border-white/[0.07] p-5 space-y-4 bg-[#0b0c0f]">
+                              <div className="grid gap-4 sm:grid-cols-3">
+                                <Field
+                                  label="Number"
+                                  value={svc.num}
+                                  onChange={(v) => {
+                                    const next = [...profile.services];
+                                    next[idx] = { ...svc, num: v };
+                                    setProfile({ ...profile, services: next });
+                                  }}
+                                />
+                                <Field
+                                  label="Title"
+                                  value={svc.title}
+                                  onChange={(v) => {
+                                    const next = [...profile.services];
+                                    next[idx] = { ...svc, title: v };
+                                    setProfile({ ...profile, services: next });
+                                  }}
+                                />
+                                <Field
+                                  label="Tag (e.g. On Set)"
+                                  value={svc.tag}
+                                  onChange={(v) => {
+                                    const next = [...profile.services];
+                                    next[idx] = { ...svc, tag: v };
+                                    setProfile({ ...profile, services: next });
+                                  }}
+                                />
+                              </div>
+                              <TextArea
+                                label="Description"
+                                rows={2}
+                                value={svc.desc}
+                                onChange={(v) => {
+                                  const next = [...profile.services];
+                                  next[idx] = { ...svc, desc: v };
+                                  setProfile({ ...profile, services: next });
+                                }}
+                              />
+                              <Field
+                                label="Deliverables (comma-separated)"
+                                value={(svc.deliverables || []).join(", ")}
+                                onChange={(v) => {
+                                  const next = [...profile.services];
+                                  next[idx] = {
+                                    ...svc,
+                                    deliverables: v
+                                      .split(",")
+                                      .map((s) => s.trim())
+                                      .filter(Boolean),
+                                  };
+                                  setProfile({ ...profile, services: next });
+                                }}
+                              />
+                            </div>
+                          )}
+                        </div>
+                      );
+                    })}
+                  </div>
+                )}
+
+                {contentSub === "process" && (
+                  <div className="space-y-3">
+                    <div className="flex justify-end">
+                      <button
+                        type="button"
+                        onClick={() => {
+                          const nextIdx = profile.processSteps?.length || 0;
+                          setProfile({
+                            ...profile,
+                            processSteps: [
+                              ...(profile.processSteps || []),
+                              {
+                                step: String(nextIdx + 1).padStart(2, "0"),
+                                title: "New Stage",
+                                desc: "",
+                              },
+                            ],
+                          });
+                          setExpandedProcessIdx(nextIdx);
+                        }}
+                        className="inline-flex items-center gap-1.5 rounded-lg border border-[#c8a96b]/45 px-3.5 py-2 text-xs font-medium text-[#e0c790] hover:bg-[#c8a96b]/10 cursor-pointer"
+                      >
+                        <Plus className="h-3.5 w-3.5" /> Add Stage
+                      </button>
+                    </div>
+
+                    {(profile.processSteps || []).map((st, idx) => {
+                      const open = expandedProcessIdx === idx;
+                      return (
+                        <div
+                          key={idx}
+                          className="rounded-xl border border-white/[0.08] bg-[#101114] overflow-hidden"
+                        >
+                          <div
+                            onClick={() =>
+                              setExpandedProcessIdx(open ? null : idx)
+                            }
+                            className="flex items-center justify-between gap-4 p-4 cursor-pointer hover:bg-white/[0.02]"
+                          >
+                            <div className="flex items-center gap-3">
+                              <span className="text-xs font-semibold text-[#c8a96b]">
+                                {st.step}
+                              </span>
+                              <span className="text-sm font-medium">
+                                {st.title || "Untitled Stage"}
+                              </span>
+                            </div>
+                            <div className="flex items-center gap-2">
+                              <IconBtn
+                                danger
+                                onClick={(e) => {
+                                  e.stopPropagation();
+                                  setProfile({
+                                    ...profile,
+                                    processSteps: profile.processSteps.filter(
+                                      (_, i) => i !== idx
+                                    ),
+                                  });
+                                }}
+                                title="Delete stage"
+                              >
+                                <Trash2 className="h-3.5 w-3.5" />
+                              </IconBtn>
+                              <ChevronDown
+                                className={`h-4 w-4 text-[#8d9098] transition-transform ${
+                                  open ? "rotate-180" : ""
+                                }`}
+                              />
+                            </div>
+                          </div>
+
+                          {open && (
+                            <div className="border-t border-white/[0.07] p-5 space-y-4 bg-[#0b0c0f]">
+                              <div className="grid gap-4 sm:grid-cols-3">
+                                <Field
+                                  label="Stage #"
+                                  value={st.step}
+                                  onChange={(v) => {
+                                    const next = [...profile.processSteps];
+                                    next[idx] = { ...st, step: v };
+                                    setProfile({
+                                      ...profile,
+                                      processSteps: next,
+                                    });
+                                  }}
+                                />
+                                <div className="sm:col-span-2">
+                                  <Field
+                                    label="Stage Title"
+                                    value={st.title}
+                                    onChange={(v) => {
+                                      const next = [...profile.processSteps];
+                                      next[idx] = { ...st, title: v };
+                                      setProfile({
+                                        ...profile,
+                                        processSteps: next,
+                                      });
+                                    }}
+                                  />
+                                </div>
+                              </div>
+                              <TextArea
+                                label="Description"
+                                rows={2}
+                                value={st.desc}
+                                onChange={(v) => {
+                                  const next = [...profile.processSteps];
+                                  next[idx] = { ...st, desc: v };
+                                  setProfile({
+                                    ...profile,
+                                    processSteps: next,
+                                  });
+                                }}
+                              />
+                            </div>
+                          )}
+                        </div>
+                      );
+                    })}
+                  </div>
+                )}
+
+                {contentSub === "marquee" && (
+                  <div className="rounded-xl border border-white/[0.08] bg-[#101114] p-6 space-y-3">
+                    <TextArea
+                      label="Scrolling Marquee Keywords (one per line)"
+                      rows={7}
+                      value={(profile.craftTicker || []).join("\n")}
+                      onChange={(v) =>
+                        setProfile({
+                          ...profile,
+                          craftTicker: v
+                            .split("\n")
+                            .map((s) => s.trim())
+                            .filter(Boolean),
+                        })
+                      }
+                    />
+                  </div>
+                )}
+              </form>
+            )}
+
+            {/* ================ CAMERA KIT ================ */}
+            {tab === "gear" && (
+              <div className="space-y-5">
+                <div className="flex flex-wrap items-center justify-between gap-4">
+                  <div>
+                    <h1 className="text-2xl font-semibold">
+                      Camera Kit ({gear.length})
+                    </h1>
+                    <p className="text-sm text-[#8d9098]">
+                      Wireframe blueprint schematics update automatically by
+                      category.
+                    </p>
                   </div>
                   <button
                     onClick={() =>
@@ -1152,81 +1504,166 @@ export function DopAdminDashboard() {
                         order: gear.length,
                       })
                     }
-                    className="inline-flex items-center gap-2 rounded-sm bg-[#e8b95c] px-5 py-2.5 font-mono-tech text-[11px] font-medium uppercase tracking-[0.18em] text-[#07080a] cursor-pointer"
+                    className="inline-flex items-center gap-2 rounded-lg bg-[#c8a96b] px-4 py-2.5 text-xs font-semibold text-[#090a0c] hover:bg-[#e0c790] cursor-pointer"
                   >
-                    <Plus className="h-3.5 w-3.5" /> Add Gear
+                    <Plus className="h-4 w-4" /> Add Equipment
                   </button>
                 </div>
 
-                <div className="space-y-3">
-                  {gear.map((g) => (
-                    <div
-                      key={g.id}
-                      className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 rounded-sm border border-[#f0f2f5]/12 bg-[#0e1014] p-5"
+                {/* Filter Pills */}
+                <div className="flex flex-wrap gap-1.5">
+                  {["All", ...GEAR_CATEGORIES].map((cat) => (
+                    <button
+                      key={cat}
+                      onClick={() => setGearFilter(cat)}
+                      className={`rounded-full px-3.5 py-1.5 text-xs font-medium transition cursor-pointer ${
+                        gearFilter === cat
+                          ? "bg-[#c8a96b] text-[#090a0c]"
+                          : "border border-white/10 text-[#9ca0a8] hover:text-[#f2f0ec]"
+                      }`}
                     >
-                      <div>
-                        <p className="font-mono-tech text-[10px] uppercase tracking-[0.18em] text-[#e8b95c]">
-                          {g.category} · {g.owned ? "Owned" : "Rental Exp."}
-                        </p>
-                        <h3 className="text-base font-medium mt-1">{g.name}</h3>
-                        <p className="text-xs text-[#8b929e]">{g.specs}</p>
-                      </div>
-                      <div className="flex items-center gap-2">
-                        <button
-                          onClick={() => setEditingGear({ ...g })}
-                          className="rounded-sm border border-[#f0f2f5]/20 px-4 py-1.5 font-mono-tech text-[10px] uppercase tracking-[0.16em] hover:border-[#e8b95c] hover:text-[#e8b95c] cursor-pointer"
-                        >
-                          Edit
-                        </button>
-                        <button
-                          onClick={async () => {
-                            if (!window.confirm("Delete gear item?")) return;
-                            await removeGearItem(g.id);
-                            await loadAll();
-                          }}
-                          className="p-2 border border-[#f0f2f5]/15 rounded-sm text-[#8b929e] hover:text-red-300 cursor-pointer"
-                        >
-                          <Trash2 className="h-3.5 w-3.5" />
-                        </button>
-                      </div>
-                    </div>
+                      {cat}
+                    </button>
                   ))}
                 </div>
+
+                {filteredGear.length === 0 ? (
+                  <div className="rounded-xl border border-white/[0.08] bg-[#101114] p-12 text-center text-sm text-[#8d9098]">
+                    No gear items yet. Click <strong>Add Equipment</strong> to
+                    build your kit.
+                  </div>
+                ) : (
+                  <div className="space-y-3">
+                    {filteredGear.map((g, idx) => (
+                      <div
+                        key={g.id}
+                        className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 rounded-xl border border-white/[0.08] bg-[#101114] p-4"
+                      >
+                        <div className="min-w-0">
+                          <p className="text-[11px] font-medium text-[#c8a96b]">
+                            {g.category}
+                          </p>
+                          <h3 className="text-base font-semibold text-[#f2f0ec]">
+                            {g.name}
+                          </h3>
+                          <p className="text-xs text-[#8d9098] truncate">
+                            {g.specs}
+                          </p>
+                        </div>
+
+                        <div className="flex flex-wrap items-center gap-2">
+                          <button
+                            onClick={() => toggleGearOwned(g)}
+                            className={`rounded-full px-3 py-1 text-[11px] font-medium transition cursor-pointer ${
+                              g.owned
+                                ? "border border-[#c8a96b]/45 bg-[#c8a96b]/15 text-[#e0c790]"
+                                : "border border-white/15 bg-white/[0.04] text-[#9ca0a8]"
+                            }`}
+                            title="Click to toggle Owned / Rental"
+                          >
+                            {g.owned ? "Owned" : "Rental"}
+                          </button>
+                          <IconBtn
+                            disabled={idx === 0 || gearFilter !== "All"}
+                            onClick={() => moveRow(gear, idx, -1, "dop_gear")}
+                            title="Move up"
+                          >
+                            <ArrowUp className="h-3.5 w-3.5" />
+                          </IconBtn>
+                          <IconBtn
+                            disabled={
+                              idx === gear.length - 1 || gearFilter !== "All"
+                            }
+                            onClick={() => moveRow(gear, idx, 1, "dop_gear")}
+                            title="Move down"
+                          >
+                            <ArrowDown className="h-3.5 w-3.5" />
+                          </IconBtn>
+                          <button
+                            onClick={() => setEditingGear({ ...g })}
+                            className="rounded-lg border border-white/12 px-3.5 py-2 text-xs font-medium hover:border-[#c8a96b] hover:text-[#c8a96b] cursor-pointer"
+                          >
+                            Edit
+                          </button>
+                          <IconBtn
+                            danger
+                            onClick={async () => {
+                              if (!window.confirm("Delete gear item?")) return;
+                              await removeGearItem(g.id);
+                              await loadAll();
+                            }}
+                            title="Delete"
+                          >
+                            <Trash2 className="h-3.5 w-3.5" />
+                          </IconBtn>
+                        </div>
+                      </div>
+                    ))}
+                  </div>
+                )}
               </div>
             )}
 
+            {/* ================ BOOKINGS ================ */}
             {tab === "inquiries" && (
-              <div className="space-y-6">
-                <div className="border-b border-[#f0f2f5]/10 pb-6">
-                  <p className="font-mono-tech text-[10px] uppercase tracking-[0.26em] text-[#e8b95c]">
-                    Booking Desk
-                  </p>
-                  <h1 className="mt-1 text-3xl font-medium">
-                    Inquiries ({inquiries.length})
-                  </h1>
+              <div className="space-y-5">
+                <div className="flex flex-wrap items-center justify-between gap-4">
+                  <div>
+                    <h1 className="text-2xl font-semibold">
+                      Bookings ({inquiries.length})
+                    </h1>
+                    <p className="text-sm text-[#8d9098]">
+                      Client shoot requests submitted via your portfolio.
+                    </p>
+                  </div>
+                  <div className="flex gap-1.5 rounded-lg border border-white/10 bg-[#101114] p-1">
+                    <button
+                      onClick={() => setInquiryFilter("all")}
+                      className={`rounded-md px-3 py-1.5 text-xs font-medium cursor-pointer ${
+                        inquiryFilter === "all"
+                          ? "bg-[#c8a96b] text-[#090a0c]"
+                          : "text-[#9ca0a8]"
+                      }`}
+                    >
+                      All ({inquiries.length})
+                    </button>
+                    <button
+                      onClick={() => setInquiryFilter("unread")}
+                      className={`rounded-md px-3 py-1.5 text-xs font-medium cursor-pointer ${
+                        inquiryFilter === "unread"
+                          ? "bg-[#c8a96b] text-[#090a0c]"
+                          : "text-[#9ca0a8]"
+                      }`}
+                    >
+                      Unread ({unread})
+                    </button>
+                  </div>
                 </div>
 
-                {inquiries.length === 0 ? (
-                  <div className="rounded-sm border border-[#f0f2f5]/10 bg-[#0e1014] p-12 text-center text-sm text-[#8b929e]">
-                    No booking requests received yet.
+                {filteredInquiries.length === 0 ? (
+                  <div className="rounded-xl border border-white/[0.08] bg-[#101114] p-12 text-center text-sm text-[#8d9098]">
+                    No {inquiryFilter === "unread" ? "unread " : ""}bookings yet.
                   </div>
                 ) : (
-                  <div className="space-y-4">
-                    {inquiries.map((inq) => (
+                  <div className="space-y-3">
+                    {filteredInquiries.map((inq) => (
                       <div
                         key={inq.id}
-                        className={`rounded-sm border p-6 space-y-3 ${
+                        className={`rounded-xl border p-5 space-y-3 ${
                           inq.read
-                            ? "border-[#f0f2f5]/10 bg-[#0e1014]"
-                            : "border-[#e8b95c]/45 bg-[#121310]"
+                            ? "border-white/[0.08] bg-[#101114]"
+                            : "border-[#c8a96b]/40 bg-[#141310]"
                         }`}
                       >
                         <div className="flex flex-wrap items-start justify-between gap-4">
                           <div>
-                            <h3 className="text-base font-medium">
+                            <h3 className="text-base font-semibold flex items-center gap-2">
+                              {!inq.read && (
+                                <span className="h-2 w-2 rounded-full bg-[#c8a96b]" />
+                              )}
                               {inq.shootType} — {inq.name}
                             </h3>
-                            <p className="text-xs text-[#8b929e] mt-1">
+                            <p className="text-xs text-[#8d9098] mt-1">
                               {inq.email}
                               {inq.productionHouse
                                 ? ` · ${inq.productionHouse}`
@@ -1235,35 +1672,36 @@ export function DopAdminDashboard() {
                               {formatShortDate(inq.createdAt)}
                             </p>
                           </div>
-                          <div className="flex items-center gap-2">
+                          <div className="flex flex-wrap items-center gap-2">
                             <a
                               href={`mailto:${inq.email}`}
-                              className="inline-flex items-center gap-1.5 rounded-sm border border-[#e8b95c]/40 px-3 py-1.5 font-mono-tech text-[10px] uppercase tracking-[0.16em] text-[#e8b95c]"
+                              className="inline-flex items-center gap-1.5 rounded-lg border border-[#c8a96b]/40 px-3 py-1.5 text-xs font-medium text-[#e0c790] hover:bg-[#c8a96b] hover:text-[#090a0c]"
                             >
-                              <Mail className="h-3 w-3" /> Reply
+                              <Mail className="h-3.5 w-3.5" /> Reply
                             </a>
                             <button
                               onClick={async () => {
                                 await markDopInquiryRead(inq.id, !inq.read);
                                 await loadAll();
                               }}
-                              className="rounded-sm border border-[#f0f2f5]/15 px-3 py-1.5 font-mono-tech text-[10px] uppercase tracking-[0.16em] text-[#8b929e] cursor-pointer"
+                              className="rounded-lg border border-white/12 px-3 py-1.5 text-xs text-[#9ca0a8] hover:text-[#f2f0ec] cursor-pointer"
                             >
-                              {inq.read ? "Unread" : "Mark Read"}
+                              {inq.read ? "Mark Unread" : "Mark Read"}
                             </button>
-                            <button
+                            <IconBtn
+                              danger
                               onClick={async () => {
                                 if (!window.confirm("Delete booking?")) return;
                                 await removeDopInquiry(inq.id);
                                 await loadAll();
                               }}
-                              className="p-1.5 border border-[#f0f2f5]/15 rounded-sm text-[#8b929e] hover:text-red-300 cursor-pointer"
+                              title="Delete"
                             >
                               <Trash2 className="h-3.5 w-3.5" />
-                            </button>
+                            </IconBtn>
                           </div>
                         </div>
-                        <p className="text-sm text-[#f0f2f5]/85 whitespace-pre-wrap">
+                        <p className="text-sm leading-relaxed text-[#d8dadf] whitespace-pre-wrap">
                           {inq.message}
                         </p>
                       </div>
@@ -1276,13 +1714,15 @@ export function DopAdminDashboard() {
         )}
       </main>
 
-      {/* Work Editor Modal */}
+      {/* ================ WORK MODAL ================ */}
       {editingWork && (
         <Modal
-          title={editingWork.id.startsWith("new-") ? "Add Project" : "Edit Project"}
+          title={
+            editingWork.id.startsWith("new-") ? "Add Project" : "Edit Project"
+          }
           onClose={() => setEditingWork(null)}
         >
-          <form onSubmit={handleSaveWork} className="space-y-4">
+          <form onSubmit={handleSaveWork} className="space-y-5">
             <div className="grid gap-4 sm:grid-cols-2">
               <Field
                 label="Title *"
@@ -1333,7 +1773,7 @@ export function DopAdminDashboard() {
                 }
               />
               <Field
-                label="Director"
+                label="Director / Client"
                 value={editingWork.director}
                 onChange={(v) =>
                   setEditingWork({ ...editingWork, director: v })
@@ -1349,19 +1789,22 @@ export function DopAdminDashboard() {
                 value={editingWork.runtime}
                 onChange={(v) => setEditingWork({ ...editingWork, runtime: v })}
               />
-              <div className="sm:col-span-2 flex flex-col sm:flex-row gap-3 sm:items-end">
+            </div>
+
+            {/* Cloudinary Media Uploads */}
+            <div className="rounded-lg border border-white/[0.08] bg-[#0a0b0e] p-4 space-y-4">
+              <div className="flex flex-col sm:flex-row gap-3 sm:items-end">
                 <div className="flex-1">
                   <Field
-                    label="Frame Still URL (Cloudinary or URL)"
+                    label="Frame Still Image URL"
                     value={editingWork.stillUrl}
                     onChange={(v) =>
                       setEditingWork({ ...editingWork, stillUrl: v })
                     }
                   />
                 </div>
-                <label className="inline-flex items-center gap-2 rounded-sm border border-[#f0f2f5]/20 px-4 py-2.5 font-mono-tech text-[10px] uppercase tracking-[0.16em] hover:border-[#e8b95c] hover:text-[#e8b95c] cursor-pointer whitespace-nowrap">
-                  <Upload className="h-3.5 w-3.5" />
-                  {uploading ? `${uploadProgress}%` : "Upload Still"}
+                <label className="inline-flex items-center justify-center gap-2 rounded-lg border border-white/15 px-4 py-2.5 text-xs font-medium hover:border-[#c8a96b] hover:text-[#c8a96b] cursor-pointer whitespace-nowrap">
+                  <Upload className="h-3.5 w-3.5" /> Upload Still
                   <input
                     type="file"
                     accept="image/*"
@@ -1371,25 +1814,26 @@ export function DopAdminDashboard() {
                       const f = e.target.files?.[0];
                       if (f)
                         handleUpload(f, "image", "nithish-dop/stills", (url) =>
-                          setEditingWork((w) => (w ? { ...w, stillUrl: url } : w))
+                          setEditingWork((w) =>
+                            w ? { ...w, stillUrl: url } : w
+                          )
                         );
                     }}
                   />
                 </label>
               </div>
-              <div className="sm:col-span-2 flex flex-col sm:flex-row gap-3 sm:items-end">
+              <div className="flex flex-col sm:flex-row gap-3 sm:items-end">
                 <div className="flex-1">
                   <Field
-                    label="Video / Clip URL (Cloudinary, YouTube, or Vimeo)"
+                    label="Video / Clip URL (Cloudinary / YouTube / Vimeo)"
                     value={editingWork.videoUrl}
                     onChange={(v) =>
                       setEditingWork({ ...editingWork, videoUrl: v })
                     }
                   />
                 </div>
-                <label className="inline-flex items-center gap-2 rounded-sm border border-[#e8b95c]/45 bg-[#e8b95c]/10 px-4 py-2.5 font-mono-tech text-[10px] uppercase tracking-[0.16em] text-[#e8b95c] hover:bg-[#e8b95c] hover:text-[#07080a] transition cursor-pointer whitespace-nowrap">
-                  <Video className="h-3.5 w-3.5" />
-                  {uploading ? `${uploadProgress}%` : "Upload Video"}
+                <label className="inline-flex items-center justify-center gap-2 rounded-lg border border-[#c8a96b]/45 bg-[#c8a96b]/10 px-4 py-2.5 text-xs font-medium text-[#e0c790] hover:bg-[#c8a96b] hover:text-[#090a0c] cursor-pointer whitespace-nowrap">
+                  <Video className="h-3.5 w-3.5" /> Upload Video
                   <input
                     type="file"
                     accept="video/*"
@@ -1399,34 +1843,23 @@ export function DopAdminDashboard() {
                       const f = e.target.files?.[0];
                       if (f)
                         handleUpload(f, "video", "nithish-dop/videos", (url) =>
-                          setEditingWork((w) => (w ? { ...w, videoUrl: url } : w))
+                          setEditingWork((w) =>
+                            w ? { ...w, videoUrl: url } : w
+                          )
                         );
                     }}
                   />
                 </label>
               </div>
-              {uploading && (
-                <div className="sm:col-span-2 space-y-1.5">
-                  <div className="flex justify-between font-mono-tech text-[10px] uppercase tracking-[0.18em] text-[#e8b95c]">
-                    <span>{uploadLabel}</span>
-                    <span>{uploadProgress}%</span>
-                  </div>
-                  <div className="h-1.5 w-full overflow-hidden rounded-full bg-[#f0f2f5]/10">
-                    <div
-                      className="h-full bg-[#e8b95c] transition-all duration-200"
-                      style={{ width: `${uploadProgress}%` }}
-                    />
-                  </div>
-                </div>
-              )}
             </div>
+
             <TextArea
               label="Visual Summary / Logline"
               value={editingWork.logline}
               onChange={(v) => setEditingWork({ ...editingWork, logline: v })}
             />
             <TextArea
-              label="Lighting & Grip Notes"
+              label="Lighting & Editing Notes"
               value={editingWork.lightingNotes}
               onChange={(v) =>
                 setEditingWork({ ...editingWork, lightingNotes: v })
@@ -1438,30 +1871,33 @@ export function DopAdminDashboard() {
               value={creditsText}
               onChange={setCreditsText}
             />
-            <div className="flex justify-end gap-3 pt-4 border-t border-[#f0f2f5]/10">
+
+            <div className="flex justify-end gap-3 pt-4 border-t border-white/[0.08]">
               <button
                 type="button"
                 onClick={() => setEditingWork(null)}
-                className="border border-[#f0f2f5]/20 px-5 py-2.5 font-mono-tech text-[11px] uppercase tracking-[0.18em] text-[#8b929e] cursor-pointer"
+                className="rounded-lg border border-white/15 px-5 py-2.5 text-xs font-medium text-[#9ca0a8] cursor-pointer"
               >
                 Cancel
               </button>
               <button
                 type="submit"
                 disabled={saving}
-                className="bg-[#e8b95c] px-6 py-2.5 font-mono-tech text-[11px] font-medium uppercase tracking-[0.18em] text-[#07080a] cursor-pointer"
+                className="rounded-lg bg-[#c8a96b] px-6 py-2.5 text-xs font-semibold text-[#090a0c] cursor-pointer"
               >
-                {saving ? "Saving..." : "Save Project"}
+                {saving ? "Saving…" : "Save Project"}
               </button>
             </div>
           </form>
         </Modal>
       )}
 
-      {/* Gear Editor Modal */}
+      {/* ================ GEAR MODAL ================ */}
       {editingGear && (
         <Modal
-          title={editingGear.id.startsWith("new-") ? "Add Gear" : "Edit Gear"}
+          title={
+            editingGear.id.startsWith("new-") ? "Add Equipment" : "Edit Equipment"
+          }
           onClose={() => setEditingGear(null)}
         >
           <form onSubmit={handleSaveGear} className="space-y-4">
@@ -1474,47 +1910,186 @@ export function DopAdminDashboard() {
               }
             />
             <Field
-              label="Item Name *"
+              label="Equipment Name *"
               required
               value={editingGear.name}
               onChange={(v) => setEditingGear({ ...editingGear, name: v })}
             />
             <TextArea
-              label="Specs / Notes"
+              label="Specs (separate with · to show as chips)"
               value={editingGear.specs}
               onChange={(v) => setEditingGear({ ...editingGear, specs: v })}
             />
-            <label className="inline-flex items-center gap-2 text-xs cursor-pointer">
+            <label className="inline-flex items-center gap-2 text-xs font-medium cursor-pointer">
               <input
                 type="checkbox"
                 checked={editingGear.owned}
                 onChange={(e) =>
                   setEditingGear({ ...editingGear, owned: e.target.checked })
                 }
-                className="accent-[#e8b95c]"
+                className="accent-[#c8a96b]"
               />
               Owner-Operator Owned Kit
             </label>
-            <div className="flex justify-end gap-3 pt-4 border-t border-[#f0f2f5]/10">
+            <div className="flex justify-end gap-3 pt-4 border-t border-white/[0.08]">
               <button
                 type="button"
                 onClick={() => setEditingGear(null)}
-                className="border border-[#f0f2f5]/20 px-5 py-2.5 font-mono-tech text-[11px] uppercase tracking-[0.18em] text-[#8b929e] cursor-pointer"
+                className="rounded-lg border border-white/15 px-5 py-2.5 text-xs font-medium text-[#9ca0a8] cursor-pointer"
               >
                 Cancel
               </button>
               <button
                 type="submit"
                 disabled={saving}
-                className="bg-[#e8b95c] px-6 py-2.5 font-mono-tech text-[11px] font-medium uppercase tracking-[0.18em] text-[#07080a] cursor-pointer"
+                className="rounded-lg bg-[#c8a96b] px-6 py-2.5 text-xs font-semibold text-[#090a0c] cursor-pointer"
               >
-                {saving ? "Saving..." : "Save Gear"}
+                {saving ? "Saving…" : "Save Equipment"}
               </button>
             </div>
           </form>
         </Modal>
       )}
     </div>
+  );
+}
+
+/* ---------- Reusable Clean UI Primitives ---------- */
+
+function StatusPill({ ok, label }: { ok: boolean; label: string }) {
+  return (
+    <span
+      className={`inline-flex items-center gap-1.5 rounded-full border px-3 py-1 text-[11px] font-medium ${
+        ok
+          ? "border-emerald-500/35 bg-emerald-500/10 text-emerald-300"
+          : "border-[#c8a96b]/35 bg-[#c8a96b]/10 text-[#e0c790]"
+      }`}
+    >
+      <span
+        className={`h-1.5 w-1.5 rounded-full ${
+          ok ? "bg-emerald-400" : "bg-[#c8a96b]"
+        }`}
+      />
+      {label}
+    </span>
+  );
+}
+
+function StatCard({
+  label,
+  value,
+  accent,
+  onClick,
+}: {
+  label: string;
+  value: number;
+  accent?: boolean;
+  onClick: () => void;
+}) {
+  return (
+    <button
+      onClick={onClick}
+      className={`rounded-xl border p-5 text-left transition hover:-translate-y-0.5 cursor-pointer ${
+        accent
+          ? "border-[#c8a96b]/45 bg-[#c8a96b]/[0.07]"
+          : "border-white/[0.08] bg-[#101114] hover:border-white/20"
+      }`}
+    >
+      <p className="text-xs font-medium text-[#8d9098]">{label}</p>
+      <p
+        className={`mt-2 text-3xl font-semibold ${
+          accent ? "text-[#e0c790]" : "text-[#f2f0ec]"
+        }`}
+      >
+        {value}
+      </p>
+    </button>
+  );
+}
+
+function QuickBtn({
+  icon,
+  label,
+  desc,
+  onClick,
+}: {
+  icon: React.ReactNode;
+  label: string;
+  desc: string;
+  onClick: () => void;
+}) {
+  return (
+    <button
+      onClick={onClick}
+      className="flex flex-col items-start gap-2 rounded-lg border border-white/[0.08] bg-[#0a0b0e] p-4 text-left transition hover:border-[#c8a96b]/50 hover:bg-[#141417] cursor-pointer"
+    >
+      <span className="inline-flex h-8 w-8 items-center justify-center rounded-lg bg-[#c8a96b]/15 text-[#e0c790]">
+        {icon}
+      </span>
+      <div>
+        <p className="text-xs font-semibold text-[#f2f0ec]">{label}</p>
+        <p className="text-[11px] text-[#6d7078]">{desc}</p>
+      </div>
+    </button>
+  );
+}
+
+function SubTabBar<T extends string>({
+  value,
+  onChange,
+  options,
+}: {
+  value: T;
+  onChange: (val: T) => void;
+  options: { id: T; label: string }[];
+}) {
+  return (
+    <div className="flex flex-wrap gap-1.5 rounded-lg border border-white/[0.08] bg-[#0d0e11] p-1 w-fit max-w-full">
+      {options.map((opt) => (
+        <button
+          key={opt.id}
+          type="button"
+          onClick={() => onChange(opt.id)}
+          className={`rounded-md px-3.5 py-2 text-xs font-medium transition cursor-pointer whitespace-nowrap ${
+            value === opt.id
+              ? "bg-[#c8a96b] text-[#090a0c]"
+              : "text-[#9ca0a8] hover:text-[#f2f0ec]"
+          }`}
+        >
+          {opt.label}
+        </button>
+      ))}
+    </div>
+  );
+}
+
+function IconBtn({
+  children,
+  onClick,
+  disabled,
+  danger,
+  title,
+}: {
+  children: React.ReactNode;
+  onClick: (e: React.MouseEvent<HTMLButtonElement>) => void;
+  disabled?: boolean;
+  danger?: boolean;
+  title?: string;
+}) {
+  return (
+    <button
+      type="button"
+      disabled={disabled}
+      onClick={onClick}
+      title={title}
+      className={`rounded-lg border p-2 transition disabled:opacity-30 cursor-pointer ${
+        danger
+          ? "border-white/10 text-[#9ca0a8] hover:border-red-500/40 hover:text-red-300"
+          : "border-white/10 text-[#9ca0a8] hover:border-white/25 hover:text-[#f2f0ec]"
+      }`}
+    >
+      {children}
+    </button>
   );
 }
 
@@ -1529,18 +2104,18 @@ function Modal({
 }) {
   return (
     <div
-      className="fixed inset-0 z-50 flex items-center justify-center bg-black/85 p-4 backdrop-blur-sm"
+      className="fixed inset-0 z-50 flex items-center justify-center bg-black/80 p-4 backdrop-blur-sm"
       onClick={onClose}
     >
       <div
-        className="w-full max-w-3xl max-h-[90vh] overflow-y-auto rounded-sm border border-[#f0f2f5]/15 bg-[#0e1014] p-6 md:p-8"
+        className="w-full max-w-3xl max-h-[90vh] overflow-y-auto rounded-xl border border-white/12 bg-[#101114] p-6 sm:p-8 shadow-2xl"
         onClick={(e) => e.stopPropagation()}
       >
-        <div className="flex items-center justify-between border-b border-[#f0f2f5]/10 pb-4 mb-6">
-          <h2 className="text-2xl font-medium">{title}</h2>
+        <div className="flex items-center justify-between border-b border-white/[0.08] pb-4 mb-6">
+          <h2 className="text-xl font-semibold">{title}</h2>
           <button
             onClick={onClose}
-            className="p-2 text-[#8b929e] hover:text-[#f0f2f5] cursor-pointer"
+            className="rounded-lg p-1.5 text-[#9ca0a8] hover:bg-white/10 hover:text-[#f2f0ec] cursor-pointer"
           >
             <X className="h-5 w-5" />
           </button>
@@ -1555,24 +2130,27 @@ function Field({
   label,
   value,
   onChange,
+  placeholder,
   required = false,
 }: {
   label: string;
   value: string;
   onChange: (v: string) => void;
+  placeholder?: string;
   required?: boolean;
 }) {
   return (
     <div>
-      <label className="block font-mono-tech text-[10px] uppercase tracking-[0.18em] text-[#8b929e] mb-1.5">
+      <label className="block text-xs font-medium text-[#b5b8c0] mb-1.5">
         {label}
       </label>
       <input
         type="text"
         required={required}
         value={value}
+        placeholder={placeholder}
         onChange={(e) => onChange(e.target.value)}
-        className="w-full rounded-sm border border-[#f0f2f5]/15 bg-[#07080a] px-3.5 py-2.5 text-sm text-[#f0f2f5] outline-none focus:border-[#e8b95c]"
+        className="w-full rounded-lg border border-white/10 bg-[#090a0c] px-3.5 py-2.5 text-sm text-[#f2f0ec] placeholder-[#585b63] outline-none transition focus:border-[#c8a96b]"
       />
     </div>
   );
@@ -1591,14 +2169,14 @@ function TextArea({
 }) {
   return (
     <div>
-      <label className="block font-mono-tech text-[10px] uppercase tracking-[0.18em] text-[#8b929e] mb-1.5">
+      <label className="block text-xs font-medium text-[#b5b8c0] mb-1.5">
         {label}
       </label>
       <textarea
         rows={rows}
         value={value}
         onChange={(e) => onChange(e.target.value)}
-        className="w-full rounded-sm border border-[#f0f2f5]/15 bg-[#07080a] px-3.5 py-2.5 text-sm text-[#f0f2f5] outline-none focus:border-[#e8b95c] resize-y"
+        className="w-full rounded-lg border border-white/10 bg-[#090a0c] px-3.5 py-2.5 text-sm text-[#f2f0ec] outline-none transition focus:border-[#c8a96b] resize-y"
       />
     </div>
   );
@@ -1617,13 +2195,13 @@ function Select({
 }) {
   return (
     <div>
-      <label className="block font-mono-tech text-[10px] uppercase tracking-[0.18em] text-[#8b929e] mb-1.5">
+      <label className="block text-xs font-medium text-[#b5b8c0] mb-1.5">
         {label}
       </label>
       <select
         value={value}
         onChange={(e) => onChange(e.target.value)}
-        className="w-full rounded-sm border border-[#f0f2f5]/15 bg-[#07080a] px-3.5 py-2.5 text-sm text-[#f0f2f5] outline-none focus:border-[#e8b95c]"
+        className="w-full rounded-lg border border-white/10 bg-[#090a0c] px-3.5 py-2.5 text-sm text-[#f2f0ec] outline-none transition focus:border-[#c8a96b]"
       >
         {options.map((opt) => (
           <option key={opt} value={opt}>

@@ -328,7 +328,7 @@ export function DopPortfolioView() {
               alt={profile.name}
               className="h-7 w-7 rounded-full object-cover object-top border border-[#c8a96b]/65 transition-transform duration-300 group-hover:scale-105 shrink-0"
             />
-            <span className="font-display text-lg tracking-[0.12em] text-[#f4f1ec] group-hover:text-[#c8a96b] transition-colors whitespace-nowrap">
+            <span className="font-display text-base sm:text-lg tracking-[0.12em] text-[#f4f1ec] group-hover:text-[#c8a96b] transition-colors whitespace-nowrap">
               {profile.name.split(" ").slice(0, -1).join(" ")}{" "}
               <span className="text-[#c8a96b]">
                 {profile.name.split(" ").slice(-1)[0]}
@@ -436,7 +436,7 @@ export function DopPortfolioView() {
               transition={{ duration: 0.7, delay: 0.12, ease: EASE }}
               className="space-y-2"
             >
-              <h1 className="font-display whitespace-nowrap text-[clamp(2.7rem,6.4vw,5.8rem)] leading-[0.9] tracking-[0.02em] text-[#f4f1ec]">
+              <h1 className="font-display whitespace-nowrap text-[clamp(2.25rem,7.8vw,5.8rem)] leading-[0.9] tracking-[0.02em] text-[#f4f1ec]">
                 {profile.name.split(" ").slice(0, -1).join(" ")}{" "}
                 <span className="text-[#c8a96b]">
                   {profile.name.split(" ").slice(-1)[0]}
@@ -949,9 +949,9 @@ export function DopPortfolioView() {
                 {profile.bio.split("\n\n")[0]}
               </p>
 
-              <div className="grid grid-cols-3 gap-4 border-t border-[#f4f1ec]/10 pt-6">
+              <div className="grid grid-cols-3 gap-3 sm:gap-4 border-t border-[#f4f1ec]/10 pt-6">
                 <div>
-                  <p className="font-display text-4xl text-[#c8a96b]">
+                  <p className="font-display text-3xl sm:text-4xl text-[#c8a96b]">
                     {works.length}+
                   </p>
                   <p className="font-mono-tech text-[9px] uppercase tracking-[0.2em] text-[#94908a] mt-1">
@@ -959,7 +959,7 @@ export function DopPortfolioView() {
                   </p>
                 </div>
                 <div>
-                  <p className="font-display text-4xl text-[#c8a96b]">
+                  <p className="font-display text-3xl sm:text-4xl text-[#c8a96b]">
                     2.39:1
                   </p>
                   <p className="font-mono-tech text-[9px] uppercase tracking-[0.2em] text-[#94908a] mt-1">
@@ -967,7 +967,7 @@ export function DopPortfolioView() {
                   </p>
                 </div>
                 <div>
-                  <p className="font-display text-4xl text-[#c8a96b]">
+                  <p className="font-display text-3xl sm:text-4xl text-[#c8a96b]">
                     RESOLVE
                   </p>
                   <p className="font-mono-tech text-[9px] uppercase tracking-[0.2em] text-[#94908a] mt-1">
