@@ -544,10 +544,8 @@ export function DopPortfolioView() {
                 Resolve · Premiere
               </motion.div>
 
-              <button
-                onClick={() => setReelOpen(true)}
-                className="group relative flex h-72 w-72 sm:h-96 sm:w-96 items-center justify-center rounded-full cursor-pointer"
-                aria-label="Open showreel"
+              <div
+                className="group relative flex h-72 w-72 sm:h-96 sm:w-96 items-center justify-center rounded-full"
               >
                 {/* Rotating precision optical dial */}
                 <svg
@@ -588,17 +586,11 @@ export function DopPortfolioView() {
                 {/* Center circular portrait frame */}
                 <div className="relative z-10 flex h-56 w-56 sm:h-72 sm:w-72 flex-col items-center justify-center overflow-hidden rounded-full border border-[#c8a96b]/30 bg-[#0e0e11] shadow-[0_0_60px_rgba(200,169,107,0.12)] transition duration-500 group-hover:border-[#c8a96b]/70">
                   {profile.portraitUrl ? (
-                    <>
-                      <img
-                        src={profile.portraitUrl}
-                        alt={profile.name}
-                        className="h-full w-full object-cover object-top opacity-92 transition duration-700 group-hover:scale-105 group-hover:opacity-100"
-                      />
-                      <div className="pointer-events-none absolute inset-0 bg-gradient-to-t from-[#080809]/70 via-transparent to-transparent" />
-                      <span className="absolute bottom-4 inline-flex items-center gap-1.5 rounded-full border border-[#c8a96b]/50 bg-[#080809]/75 px-3 py-1 font-mono-tech text-[9px] uppercase tracking-[0.2em] text-[#c8a96b] opacity-0 backdrop-blur-sm transition duration-300 group-hover:opacity-100">
-                        <Play className="h-2.5 w-2.5 fill-current" /> Play Reel
-                      </span>
-                    </>
+                    <img
+                      src={profile.portraitUrl}
+                      alt={profile.name}
+                      className="h-full w-full object-cover object-top opacity-92 transition duration-700 group-hover:scale-105 group-hover:opacity-100"
+                    />
                   ) : (
                     <div className="relative flex h-full w-full flex-col items-center justify-center bg-gradient-to-b from-[#1a1814] via-[#101012] to-[#080809] p-6 text-center">
                       <svg
@@ -629,7 +621,7 @@ export function DopPortfolioView() {
                 <span className="absolute -bottom-7 font-mono-tech text-[9px] uppercase tracking-[0.26em] text-[#57544f]">
                   24 FPS · T1.5 · 2.39:1
                 </span>
-              </button>
+              </div>
             </div>
           </motion.div>
         </div>
