@@ -126,6 +126,8 @@ export function DopPortfolioView() {
     SEED_DOP_GEAR[0]?.id ?? ""
   );
   const [activeServiceNum, setActiveServiceNum] = useState<string>("01");
+  const [selectedServiceForForm, setSelectedServiceForForm] =
+    useState<string>("");
   const [selectedWork, setSelectedWork] = useState<DopWork | null>(null);
   const [hoveredWorkId, setHoveredWorkId] = useState<string>(
     SEED_DOP_WORKS[0]?.id ?? ""
@@ -651,7 +653,7 @@ export function DopPortfolioView() {
       </section>
 
       {/* 01 — SELECTED WORK (Interactive Index + Sticky Monitor Stage) */}
-      <section id="work" className="py-24 md:py-32">
+      <section id="work" className="scroll-mt-24 py-24 md:py-32">
         <div className="mx-auto max-w-6xl px-6 md:px-10">
           <motion.div
             initial={{ opacity: 0, y: 20 }}
@@ -900,7 +902,7 @@ export function DopPortfolioView() {
       {/* 02 — ABOUT (Crisp, Concise, Visual) */}
       <section
         id="about"
-        className="border-t border-[#f4f1ec]/[0.08] bg-[#0b0b0d] py-24 md:py-32"
+        className="scroll-mt-24 border-t border-[#f4f1ec]/[0.08] bg-[#0b0b0d] py-24 md:py-32"
       >
         <div className="mx-auto max-w-6xl px-6 md:px-10">
           <motion.div
@@ -961,7 +963,7 @@ export function DopPortfolioView() {
       {/* 03 — SERVICES (Interactive Expanding Editorial Accordion) */}
       <section
         id="services"
-        className="border-t border-[#f4f1ec]/[0.08] py-24 md:py-32"
+        className="scroll-mt-24 border-t border-[#f4f1ec]/[0.08] py-24 md:py-32"
       >
         <div className="mx-auto max-w-6xl px-6 md:px-10">
           <motion.div
@@ -1090,7 +1092,10 @@ export function DopPortfolioView() {
                             ))}
                             <a
                               href="#contact"
-                              onClick={(e) => e.stopPropagation()}
+                              onClick={(e) => {
+                                e.stopPropagation();
+                                setSelectedServiceForForm(svc.title);
+                              }}
                               className="ml-1 font-mono-tech text-[10px] uppercase tracking-[0.18em] text-[#c8a96b] hover:underline whitespace-nowrap"
                             >
                               Book →
@@ -1110,7 +1115,7 @@ export function DopPortfolioView() {
       {/* 04 — CAMERA KIT (Animated Bento Spec Deck) */}
       <section
         id="kit"
-        className="border-t border-[#f4f1ec]/[0.08] bg-[#0b0b0d] py-24 md:py-32"
+        className="scroll-mt-24 border-t border-[#f4f1ec]/[0.08] bg-[#0b0b0d] py-24 md:py-32"
       >
         <div className="mx-auto max-w-6xl px-6 md:px-10">
           <motion.div
@@ -1395,7 +1400,7 @@ export function DopPortfolioView() {
       {/* 05 — OUR PROCESS (Scroll-Linked Alternating Timeline) */}
       <section
         id="process"
-        className="border-t border-[#f4f1ec]/[0.08] py-24 md:py-32"
+        className="scroll-mt-24 border-t border-[#f4f1ec]/[0.08] py-24 md:py-32"
       >
         <div className="mx-auto max-w-6xl px-6 md:px-10">
           <motion.div
@@ -1483,7 +1488,7 @@ export function DopPortfolioView() {
       {/* 05 — CONTACT / BOOKING */}
       <section
         id="contact"
-        className="border-t border-[#f4f1ec]/[0.08] bg-[#0b0b0d] py-24 md:py-32"
+        className="scroll-mt-24 border-t border-[#f4f1ec]/[0.08] bg-[#0b0b0d] py-24 md:py-32"
       >
         <div className="mx-auto max-w-6xl px-6 md:px-10">
           <div className="grid gap-12 lg:grid-cols-12">
@@ -1557,7 +1562,11 @@ export function DopPortfolioView() {
             </motion.div>
 
             <div className="lg:col-span-7">
-              <DopContactForm fallbackEmail={profile.email} />
+              <DopContactForm
+                fallbackEmail={profile.email}
+                serviceOptions={servicesList.map((s) => s.title)}
+                preselectedService={selectedServiceForForm}
+              />
             </div>
           </div>
         </div>

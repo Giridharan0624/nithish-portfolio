@@ -5,11 +5,41 @@ import { AlertCircle, CheckCircle2, Send } from "lucide-react";
 import { submitDopInquiry } from "@/lib/firebase/dop-service";
 import { CustomSelect } from "./ThemedUI";
 
-export function DopContactForm({ fallbackEmail }: { fallbackEmail: string }) {
+export function DopContactForm({
+  fallbackEmail,
+  serviceOptions = [],
+  preselectedService = "",
+}: {
+  fallbackEmail: string;
+  serviceOptions?: string[];
+  preselectedService?: string;
+}) {
+  const options =
+    serviceOptions.length > 0
+      ? [...serviceOptions, "Other / Custom Project"]
+      : [
+          "Cinematography",
+          "Video Editing",
+          "Color Grading",
+          "Brand & Reels",
+          "Other / Custom Project",
+        ];
+
   const [name, setName] = useState("");
   const [email, setEmail] = useState("");
   const [productionHouse, setProductionHouse] = useState("");
-  const [shootType, setShootType] = useState("Narrative Short / Feature");
+  const [shootType, setShootType] = useState(
+    preselectedService && options.includes(preselectedService)
+      ? preselectedService
+      : options[0]
+  );
+
+  React.useEffect(() => {
+    if (preselectedService && options.includes(preselectedService)) {
+      setShootType(preselectedService);
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [preselectedService]);
   const [shootDates, setShootDates] = useState("");
   const [message, setMessage] = useState("");
   const [submitting, setSubmitting] = useState(false);
@@ -116,18 +146,12 @@ export function DopContactForm({ fallbackEmail }: { fallbackEmail: string }) {
         </div>
         <div>
           <label className="block font-mono-tech text-[10px] uppercase tracking-[0.22em] text-[#8b929e] mb-2">
-            Shoot Type
+            Service / Project Type
           </label>
           <CustomSelect
             value={shootType}
             onChange={setShootType}
-            options={[
-              "Narrative Short / Feature",
-              "Commercial / Brand Film",
-              "Music Video",
-              "Documentary",
-              "Camera Operator / B-Cam",
-            ]}
+            options={options}
           />
         </div>
         <div>
