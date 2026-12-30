@@ -1,7 +1,6 @@
 "use client";
 
 import React, { useEffect, useMemo, useRef, useState } from "react";
-import Link from "next/link";
 import {
   AnimatePresence,
   motion,
@@ -13,7 +12,6 @@ import {
   ArrowUpRight,
   Camera,
   Film,
-  Lock,
   Mail,
   MapPin,
   Menu,
@@ -118,7 +116,7 @@ export function DopPortfolioView() {
   const [profile, setProfile] = useState<DopProfile>(SEED_DOP_PROFILE);
   const [works, setWorks] = useState<DopWork[]>(SEED_DOP_WORKS);
   const [gear, setGear] = useState<GearItem[]>(SEED_DOP_GEAR);
-  const [source, setSource] = useState<"loading" | "firestore" | "seed">(
+  const [, setSource] = useState<"loading" | "firestore" | "seed">(
     "loading"
   );
 
@@ -353,13 +351,6 @@ export function DopPortfolioView() {
                 </a>
               );
             })}
-            <Link
-              href="/admin"
-              className="inline-flex items-center gap-1 font-mono-tech text-[10px] uppercase tracking-[0.14em] text-[#c8a96b] hover:text-[#e0c790]"
-              title="Admin Studio"
-            >
-              <Lock className="h-3 w-3" /> Admin
-            </Link>
           </nav>
 
           <button
@@ -390,13 +381,6 @@ export function DopPortfolioView() {
                 </a>
               );
             })}
-            <Link
-              href="/admin"
-              onClick={() => setMobileMenu(false)}
-              className="inline-flex items-center gap-1.5 pt-2 font-mono-tech text-xs uppercase tracking-[0.18em] text-[#c8a96b]"
-            >
-              <Lock className="h-3.5 w-3.5" /> Admin
-            </Link>
           </div>
         )}
       </motion.header>
@@ -632,7 +616,7 @@ export function DopPortfolioView() {
                           {profile.name}
                         </p>
                         <p className="font-mono-tech text-[8px] uppercase tracking-[0.2em] text-[#6d6963]">
-                          Add Portrait in /admin
+                          Cinematographer &amp; Editor
                         </p>
                       </div>
                     </div>
@@ -727,14 +711,8 @@ export function DopPortfolioView() {
                 No Projects Yet
               </p>
               <p className="text-xs text-[#94908a]">
-                Add your films, reels, and edits from the Admin Studio.
+                New projects, reels, and edits coming soon.
               </p>
-              <Link
-                href="/admin"
-                className="mt-2 inline-flex items-center gap-2 rounded-full border border-[#c8a96b]/45 px-5 py-2 font-mono-tech text-[10px] uppercase tracking-[0.18em] text-[#c8a96b] hover:bg-[#c8a96b] hover:text-[#080809] transition"
-              >
-                Open Admin Studio
-              </Link>
             </div>
           ) : (
             <div className="grid gap-10 lg:grid-cols-12 items-start">
@@ -1218,7 +1196,7 @@ export function DopPortfolioView() {
                 No Equipment Listed Yet
               </p>
               <p className="text-xs text-[#94908a]">
-                Add your cameras, lenses, lighting, and editing suite from the Admin Studio.
+                Equipment and post-production suite details coming soon.
               </p>
             </div>
           ) : (
@@ -1589,17 +1567,7 @@ export function DopPortfolioView() {
       <footer className="border-t border-[#f4f1ec]/[0.08] py-8 pb-20 md:pb-8">
         <div className="mx-auto flex max-w-6xl flex-col gap-3 px-6 md:flex-row md:items-center md:justify-between md:px-10 font-mono-tech text-[10px] uppercase tracking-[0.2em] text-[#57544f]">
           <p>© {new Date().getFullYear()} {profile.name}</p>
-          <div className="flex items-center gap-5">
-            {source === "seed" && (
-              <span className="text-[#c8a96b]/80">Mock Preview</span>
-            )}
-            <Link
-              href="/admin"
-              className="inline-flex items-center gap-1.5 hover:text-[#c8a96b]"
-            >
-              <Lock className="h-3 w-3" /> Admin
-            </Link>
-          </div>
+          <p className="text-[#57544f]">Cinematographer &amp; Video Editor</p>
         </div>
       </footer>
 
