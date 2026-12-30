@@ -1,0 +1,82 @@
+@import "tailwindcss";
+
+@theme inline {
+  --color-cinema-bg: #09090b;
+  --color-cinema-surface: #111114;
+  --color-cinema-elevated: #17171c;
+  --color-cinema-ivory: #f5f0e8;
+  --color-cinema-stone: #a19d94;
+  --color-cinema-muted: #6e6a62;
+  --color-cinema-amber: #d4a359;
+  --color-cinema-border: rgba(245, 240, 232, 0.11);
+
+  --font-display: var(--font-display), "Cormorant Garamond", Georgia, serif;
+  --font-sans: var(--font-sans), "Inter", system-ui, sans-serif;
+  --font-mono: var(--font-mono), "JetBrains Mono", ui-monospace, monospace;
+}
+
+html,
+body {
+  background-color: #09090b;
+  color: #f5f0e8;
+  overflow-x: hidden;
+}
+
+.font-display {
+  font-family: var(--font-display), Georgia, serif;
+}
+
+.font-mono-script {
+  font-family: var(--font-mono), ui-monospace, monospace;
+}
+
+/* Subtle organic 35mm film grain overlay */
+.film-grain {
+  pointer-events: none;
+  position: fixed;
+  inset: 0;
+  z-index: 50;
+  opacity: 0.032;
+  background-image: url("data:image/svg+xml,%3Csvg viewBox='0 0 240 240' xmlns='http://www.w3.org/2000/svg'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='0.88' numOctaves='3' stitchTiles='stitch'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23n)'/%3E%3C/svg%3E");
+}
+
+/* Custom subtle scrollbars */
+::-webkit-scrollbar {
+  width: 7px;
+  height: 7px;
+}
+
+::-webkit-scrollbar-track {
+  background: #09090b;
+}
+
+::-webkit-scrollbar-thumb {
+  background: rgba(245, 240, 232, 0.18);
+  border-radius: 999px;
+}
+
+::-webkit-scrollbar-thumb:hover {
+  background: rgba(212, 163, 89, 0.55);
+}
+
+/* Screenplay excerpt card */
+.screenplay-sheet {
+  background: linear-gradient(180deg, #141418 0%, #0f0f13 100%);
+  border: 1px solid rgba(245, 240, 232, 0.12);
+}
+
+/* Ambient hero light beam */
+.hero-vignette {
+  background:
+    radial-gradient(
+      ellipse 70% 55% at 50% 18%,
+      rgba(212, 163, 89, 0.12) 0%,
+      rgba(212, 163, 89, 0.03) 40%,
+      transparent 70%
+    ),
+    radial-gradient(
+      circle at 50% 50%,
+      transparent 20%,
+      rgba(9, 9, 11, 0.85) 100%
+    );
+}

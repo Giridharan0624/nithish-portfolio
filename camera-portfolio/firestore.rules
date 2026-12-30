@@ -1,0 +1,36 @@
+rules_version = '2';
+
+service cloud.firestore {
+  match /databases/{database}/documents {
+    function isAdmin() {
+      return request.auth != null;
+    }
+
+    // DOP / Camera Person Portfolio collections (isolated from director-portfolio)
+    match /dop_profile/{docId} {
+      allow read: if true;
+      allow write: if isAdmin();
+    }
+
+    match /dop_works/{workId} {
+      allow read: if true;
+      allow write: if isAdmin();
+    }
+
+    match /dop_gear/{gearId} {
+      allow read: if true;
+      allow write: if isAdmin();
+    }
+
+    match /dop_inquiries/{inquiryId} {
+      allow create: if request.resource.data.keys().hasAll(['name', 'email', 'message', 'createdAt'])
+                    && request.resource.data.name is string
+                    && request.resource.data.email is string
+                    && request.resource.data.message is string
+                    && request.resource.data.name.size() <= 120
+                    && request.resource.data.email.size() <= 160
+                    && request.resource.data.message.size() <= 4000;
+      allow read, update, delete: if isAdmin();
+    }
+  }
+}

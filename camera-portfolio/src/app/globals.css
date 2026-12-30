@@ -1,0 +1,114 @@
+@import "tailwindcss";
+
+@theme inline {
+  --color-cam-bg: #080809;
+  --color-cam-surface: #101012;
+  --color-cam-elevated: #161619;
+  --color-cam-white: #f4f1ec;
+  --color-cam-slate: #94908a;
+  --color-cam-dim: #57544f;
+  --color-cam-accent: #c8a96b;
+  --color-cam-accent-light: #e0c790;
+  --color-cam-rec: #e04f33;
+  --color-cam-border: rgba(244, 241, 236, 0.09);
+
+  --font-display: var(--font-display), "Bebas Neue", Impact, sans-serif;
+  --font-sans: var(--font-sans), "Inter", system-ui, sans-serif;
+  --font-mono: var(--font-mono), "JetBrains Mono", ui-monospace, monospace;
+}
+
+html,
+body {
+  background-color: #080809;
+  color: #f4f1ec;
+  overflow-x: hidden;
+}
+
+.font-display {
+  font-family: var(--font-display), "Bebas Neue", sans-serif;
+  letter-spacing: 0.025em;
+}
+
+.font-mono-tech {
+  font-family: var(--font-mono), ui-monospace, monospace;
+}
+
+.sensor-grain {
+  pointer-events: none;
+  position: fixed;
+  inset: 0;
+  z-index: 40;
+  opacity: 0.028;
+  background-image: url("data:image/svg+xml,%3Csvg viewBox='0 0 220 220' xmlns='http://www.w3.org/2000/svg'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='0.82' numOctaves='2' stitchTiles='stitch'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23n)'/%3E%3C/svg%3E");
+}
+
+.glass-pill {
+  background: rgba(12, 12, 14, 0.68);
+  backdrop-filter: blur(20px);
+  -webkit-backdrop-filter: blur(20px);
+  border: 1px solid rgba(244, 241, 236, 0.1);
+}
+
+.hero-glow {
+  background:
+    radial-gradient(
+      ellipse 58% 52% at 72% 45%,
+      rgba(200, 169, 107, 0.13) 0%,
+      rgba(200, 169, 107, 0.03) 45%,
+      transparent 75%
+    ),
+    radial-gradient(
+      circle at 15% 80%,
+      rgba(224, 79, 51, 0.045) 0%,
+      transparent 55%
+    );
+}
+
+@keyframes marquee {
+  0% {
+    transform: translateX(0);
+  }
+  100% {
+    transform: translateX(-50%);
+  }
+}
+
+.animate-marquee {
+  display: flex;
+  width: max-content;
+  animation: marquee 32s linear infinite;
+}
+
+.animate-marquee:hover {
+  animation-play-state: paused;
+}
+
+@keyframes slow-spin {
+  from {
+    transform: rotate(0deg);
+  }
+  to {
+    transform: rotate(360deg);
+  }
+}
+
+.animate-slow-spin {
+  animation: slow-spin 36s linear infinite;
+}
+
+::-webkit-scrollbar {
+  width: 6px;
+}
+
+::-webkit-scrollbar-track {
+  background: #080809;
+}
+
+::-webkit-scrollbar-thumb {
+  background: rgba(244, 241, 236, 0.16);
+  border-radius: 999px;
+}
+
+::-webkit-scrollbar-thumb:hover {
+  background: rgba(200, 169, 107, 0.6);
+}
