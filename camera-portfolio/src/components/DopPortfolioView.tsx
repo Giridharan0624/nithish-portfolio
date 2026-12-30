@@ -524,7 +524,7 @@ export function DopPortfolioView() {
                 className="hidden sm:flex items-center gap-2 rounded-full glass-pill px-3.5 py-1.5 font-mono-tech text-[9px] uppercase tracking-[0.18em] text-[#f4f1ec]/90 absolute -top-2 -left-4 z-20 shadow-xl"
               >
                 <Camera className="h-3 w-3 text-[#c8a96b]" />
-                Sony FX6 · ARRI
+                FX3 · M5 · R6
               </motion.div>
 
               {/* Floating Bottom-Right Editing Badge */}
